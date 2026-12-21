@@ -48,10 +48,46 @@ class ShyamPowerToolsApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0F172A)),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF0F172A),
+          primary: const Color(0xFF0F172A),
+          secondary: const Color(0xFFD97706),
+        ),
         scaffoldBackgroundColor: const Color(0xFFF1F5F9),
+        cardTheme: CardThemeData(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFE2E8F0)),
+          ),
+          color: Colors.white,
+        ),
       ),
       home: const AuthGate(),
+    );
+  }
+}
+
+class SmoothReveal extends StatelessWidget {
+  final Widget child;
+  final int delayMs;
+  const SmoothReveal({super.key, required this.child, this.delayMs = 0});
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: 380 + (delayMs > 400 ? 400 : delayMs)),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, _) {
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, (1 - t) * 14),
+            child: child,
+          ),
+        );
+      },
     );
   }
 }
@@ -87,6 +123,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailCtrl = TextEditingController(text: 'chauhansoham1811@gmail.com');
   final _passCtrl = TextEditingController();
   bool _loading = false;
+  bool _obscure = true;
   String? _error;
 
   Future<void> _signIn() async {
@@ -109,58 +146,100 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(22),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    kFirmName,
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            colors: [Color(0xFF090D16), Color(0xFF1E293B)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: SmoothReveal(
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
+                              ),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: const Icon(Icons.handyman_rounded, color: Colors.white),
+                          ),
+                          const SizedBox(width: 12),
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  kFirmName,
+                                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                                ),
+                                Text(
+                                  'Executive Billing · Stock · Ledger',
+                                  style: TextStyle(color: Colors.grey, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+                      if (_error != null) ...[
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF2F2),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(_error!, style: const TextStyle(color: Colors.red)),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextField(
+                        controller: _emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        decoration: const InputDecoration(
+                          labelText: 'Email',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _passCtrl,
+                        obscureText: _obscure,
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          border: const OutlineInputBorder(),
+                          suffixIcon: IconButton(
+                            icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
+                            onPressed: () => setState(() => _obscure = !_obscure),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      FilledButton(
+                        onPressed: _loading ? null : _signIn,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF0F172A),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        child: Text(_loading ? 'Signing in...' : 'Sign In'),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Sign in for crash-free cloud sync',
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                  const SizedBox(height: 16),
-                  if (_error != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      color: const Color(0xFFFEF2F2),
-                      child: Text(_error!, style: const TextStyle(color: Colors.red)),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  TextField(
-                    controller: _emailCtrl,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'Email',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _passCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Password',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: _loading ? null : _signIn,
-                    child: Text(_loading ? 'Signing in...' : 'Sign In'),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -175,6 +254,7 @@ class BusinessData {
   final List<JsonMap> parties;
   final List<JsonMap> invoices;
   final List<JsonMap> payments;
+  final Map<String, JsonMap> partyLastRates;
   final int nextInvoiceSeq;
 
   BusinessData({
@@ -182,6 +262,7 @@ class BusinessData {
     required this.parties,
     required this.invoices,
     required this.payments,
+    required this.partyLastRates,
     required this.nextInvoiceSeq,
   });
 
@@ -192,16 +273,51 @@ class BusinessData {
       return v.map((e) => JsonMap.from(e as Map)).toList();
     }
 
+    final rawRates = map['partyLastRates'] is Map
+        ? JsonMap.from(map['partyLastRates'] as Map)
+        : <String, dynamic>{};
+    final parsedRates = <String, JsonMap>{};
+    rawRates.forEach((k, v) {
+      if (v is Map) parsedRates[k.toString()] = JsonMap.from(v);
+    });
+
     final settings = map['settings'] is Map
         ? JsonMap.from(map['settings'] as Map)
         : <String, dynamic>{};
+
     return BusinessData(
       stock: castList(map['stock']),
       parties: castList(map['parties']),
       invoices: castList(map['invoices']),
       payments: castList(map['payments']),
+      partyLastRates: parsedRates,
       nextInvoiceSeq: (settings['nextInvoiceSeq'] as num?)?.toInt() ?? 1,
     );
+  }
+
+  JsonMap? lastRateFor(String partyId, String itemId) {
+    final direct = partyLastRates['${partyId}_$itemId'];
+    if (direct != null) return direct;
+    for (final inv in invoices) {
+      if (inv['partyId']?.toString() == partyId) {
+        final items = (inv['items'] as List?) ?? const [];
+        for (final it in items) {
+          final m = JsonMap.from(it as Map);
+          if (m['itemId']?.toString() == itemId) {
+            return {
+              'rate': m['rate'],
+              'date': inv['date'] ?? '',
+              'billNo': inv['billNo'] ?? '',
+            };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  List<JsonMap> invoicesForParty(String partyId) {
+    return invoices.where((inv) => inv['partyId']?.toString() == partyId).toList();
   }
 
   double partyOpening(String partyId) {
@@ -254,6 +370,7 @@ class _HomeShellState extends State<HomeShell> {
       'parties': data.parties,
       'invoices': data.invoices,
       'payments': data.payments,
+      'partyLastRates': data.partyLastRates,
       'settings': {'nextInvoiceSeq': data.nextInvoiceSeq},
       'updatedBy': user?.email ?? '',
       'updatedAt': FieldValue.serverTimestamp(),
@@ -277,42 +394,78 @@ class _HomeShellState extends State<HomeShell> {
         ];
 
         return Scaffold(
-          appBar: AppBar(
-            backgroundColor: const Color(0xFF0F172A),
-            foregroundColor: Colors.white,
-            title: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  kFirmName,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          appBar: PreferredSize(
+            preferredSize: const Size.fromHeight(70),
+            child: Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF090D16), Color(0xFF1E293B)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
-                Text(
-                  'Live sync active',
-                  style: TextStyle(fontSize: 11, color: Colors.greenAccent),
-                ),
-              ],
-            ),
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.logout),
-                tooltip: 'Sign Out',
-                onPressed: () => FirebaseAuth.instance.signOut(),
               ),
-            ],
+              child: AppBar(
+                backgroundColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                title: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      kFirmName,
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                    ),
+                    Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: Colors.amber,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Text(
+                          'Live sync · Party Folders & Rate Memory',
+                          style: TextStyle(fontSize: 11, color: Colors.white70),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.logout_rounded),
+                    tooltip: 'Sign Out',
+                    onPressed: () => FirebaseAuth.instance.signOut(),
+                  ),
+                ],
+              ),
+            ),
           ),
-          body: pages[_tab],
+          body: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            transitionBuilder: (child, anim) => FadeTransition(
+              opacity: anim,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0.03, 0),
+                  end: Offset.zero,
+                ).animate(CurvedAnimation(parent: anim, curve: Curves.easeOutCubic)),
+                child: child,
+              ),
+            ),
+            child: KeyedSubtree(key: ValueKey<int>(_tab), child: pages[_tab]),
+          ),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,
             onDestinationSelected: (i) => setState(() => _tab = i),
             destinations: const [
-              NavigationDestination(icon: Icon(Icons.dashboard), label: 'Dashboard'),
-              NavigationDestination(icon: Icon(Icons.inventory_2), label: 'Stock'),
-              NavigationDestination(icon: Icon(Icons.receipt_long), label: 'Billing'),
-              NavigationDestination(
-                icon: Icon(Icons.account_balance_wallet),
-                label: 'Ledger',
-              ),
+              NavigationDestination(icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
+              NavigationDestination(icon: Icon(Icons.inventory_2_rounded), label: 'Stock'),
+              NavigationDestination(icon: Icon(Icons.receipt_long_rounded), label: 'Billing'),
+              NavigationDestination(icon: Icon(Icons.folder_shared_rounded), label: 'Folders'),
             ],
           ),
         );
@@ -346,652 +499,76 @@ class DashboardTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 1.55,
-          children: [
-            _KpiCard(
-              title: 'Stock Value',
-              value: fmtINR(stockValue),
-              color: const Color(0xFF0F172A),
-            ),
-            _KpiCard(title: 'Low Stock', value: '$lowStock', color: Colors.red.shade700),
-            _KpiCard(
-              title: 'Receivable',
-              value: fmtINR(receivable),
-              color: Colors.red.shade700,
-            ),
-            _KpiCard(
-              title: 'Invoices',
-              value: '${data.invoices.length}',
-              color: Colors.green.shade700,
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton.icon(
-              onPressed: () => onGoTab(2),
-              icon: const Icon(Icons.add),
-              label: const Text('New Invoice'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => onGoTab(1),
-              icon: const Icon(Icons.inventory),
-              label: const Text('Manage Stock'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => onGoTab(3),
-              icon: const Icon(Icons.people),
-              label: const Text('Party Ledger'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        const Text(
-          'Recent Invoices',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-        const SizedBox(height: 8),
-        ...data.invoices.take(5).map(
-          (inv) => Card(
-            child: ListTile(
-              title: Text('${inv['billNo']} — ${inv['partyName']}'),
-              subtitle: Text('${inv['date'] ?? ''}'),
-              trailing: Text(
-                fmtINR((inv['grandTotal'] as num?) ?? 0),
-                style: const TextStyle(fontWeight: FontWeight.bold),
+        SmoothReveal(
+          child: Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              gradient: const LinearGradient(
+                colors: [Color(0xFF090D16), Color(0xFF1E293B), Color(0xFF334155)],
               ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _KpiCard extends StatelessWidget {
-  final String title;
-  final String value;
-  final Color color;
-  const _KpiCard({required this.title, required this.value, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(title, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-            const SizedBox(height: 6),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                value,
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class StockTab extends StatelessWidget {
-  final BusinessData data;
-  final Future<void> Function(BusinessData) onSave;
-  const StockTab({super.key, required this.data, required this.onSave});
-
-  Future<void> _openStockDialog(BuildContext context, {JsonMap? existing}) async {
-    final skuCtrl = TextEditingController(text: existing?['sku']?.toString() ?? '');
-    final nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
-    final catCtrl = TextEditingController(text: existing?['category']?.toString() ?? 'Tools');
-    final qtyCtrl = TextEditingController(text: (existing?['qty'] ?? 0).toString());
-    final minCtrl = TextEditingController(text: (existing?['minStock'] ?? 5).toString());
-    final rateCtrl = TextEditingController(text: (existing?['rate'] ?? 0).toString());
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(existing == null ? 'Add Stock Item' : 'Edit Stock Item'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: skuCtrl, decoration: const InputDecoration(labelText: 'SKU')),
-              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Item Name')),
-              TextField(controller: catCtrl, decoration: const InputDecoration(labelText: 'Category')),
-              TextField(
-                controller: qtyCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Qty'),
-              ),
-              TextField(
-                controller: minCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Min Stock'),
-              ),
-              TextField(
-                controller: rateCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Sale Rate (₹)'),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
-        ],
-      ),
-    );
-    if (ok != true || nameCtrl.text.trim().isEmpty) return;
-
-    final list = List<JsonMap>.from(data.stock);
-    final item = <String, dynamic>{
-      'id': existing?['id'] ?? 'stk_${DateTime.now().millisecondsSinceEpoch}',
-      'sku': skuCtrl.text.trim().toUpperCase(),
-      'name': nameCtrl.text.trim(),
-      'category': catCtrl.text.trim().isEmpty ? 'Tools' : catCtrl.text.trim(),
-      'qty': int.tryParse(qtyCtrl.text.trim()) ?? 0,
-      'minStock': int.tryParse(minCtrl.text.trim()) ?? 5,
-      'rate': double.tryParse(rateCtrl.text.trim()) ?? 0,
-    };
-
-    if (existing == null) {
-      list.insert(0, item);
-    } else {
-      final idx = list.indexWhere((e) => e['id'] == existing['id']);
-      if (idx != -1) list[idx] = item;
-    }
-
-    await onSave(
-      BusinessData(
-        stock: list,
-        parties: data.parties,
-        invoices: data.invoices,
-        payments: data.payments,
-        nextInvoiceSeq: data.nextInvoiceSeq,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openStockDialog(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Add Item'),
-      ),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(12),
-        itemCount: data.stock.length,
-        itemBuilder: (context, i) {
-          final s = data.stock[i];
-          final qty = (s['qty'] as num?)?.toInt() ?? 0;
-          final min = (s['minStock'] as num?)?.toInt() ?? 0;
-          final isLow = qty <= min;
-          return Card(
-            child: ListTile(
-              title: Text('${s['name']} (${s['sku']})'),
-              subtitle: Text('${s['category']} · Rate: ${fmtINR((s['rate'] as num?) ?? 0)}'),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '$qty',
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: isLow ? Colors.red : Colors.green.shade700,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.edit),
-                    onPressed: () => _openStockDialog(context, existing: s),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class BillingTab extends StatefulWidget {
-  final BusinessData data;
-  final Future<void> Function(BusinessData) onSave;
-  const BillingTab({super.key, required this.data, required this.onSave});
-
-  @override
-  State<BillingTab> createState() => _BillingTabState();
-}
-
-class _BillingTabState extends State<BillingTab> {
-  String? _selectedPartyId;
-  final List<JsonMap> _lines = <JsonMap>[];
-  final _discountCtrl = TextEditingController(text: '0');
-  bool _saving = false;
-
-  Future<void> _printInvoicePdf(JsonMap inv) async {
-    final doc = pw.Document();
-    final items = (inv['items'] as List?) ?? const [];
-    doc.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        build: (_) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Text(
-              kFirmName,
-              style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold),
-            ),
-            pw.Text('$kFirmAddress | Mo: $kFirmPhones'),
-            pw.Divider(),
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Text('Bill To: ${inv['partyName']}'),
-                pw.Text('Bill No: ${inv['billNo']}  |  Date: ${inv['date']}'),
+              boxShadow: const [
+                BoxShadow(color: Color(0x280F172A), blurRadius: 18, offset: Offset(0, 8)),
               ],
             ),
-            pw.SizedBox(height: 12),
-            pw.TableHelper.fromTextArray(
-              headers: ['Item', 'Qty', 'Rate', 'Amount'],
-              data: items
-                  .map(
-                    (e) => [
-                      '${e['name']}',
-                      '${e['qty']}',
-                      '${e['rate']}',
-                      '${e['amount']}',
-                    ],
-                  )
-                  .toList(),
-            ),
-            pw.SizedBox(height: 12),
-            pw.Align(
-              alignment: pw.Alignment.centerRight,
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.end,
-                children: [
-                  pw.Text('Invoice Total: ${fmtINR((inv['grandTotal'] as num?) ?? 0)}'),
-                  pw.Text('Previous Balance: ${fmtINR((inv['previousBalance'] as num?) ?? 0)}'),
-                  pw.Text(
-                    'Net Payable: ${fmtINR((inv['netPayable'] as num?) ?? 0)}',
-                    style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    await Printing.layoutPdf(onLayout: (_) async => doc.save());
-  }
-
-  Future<void> _saveInvoice() async {
-    if (_selectedPartyId == null || _lines.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a party and add at least 1 item')),
-      );
-      return;
-    }
-    setState(() => _saving = true);
-    try {
-      final party = widget.data.parties.firstWhere((p) => p['id'] == _selectedPartyId);
-      final stockCopy = widget.data.stock.map((e) => JsonMap.from(e)).toList();
-      double subtotal = 0;
-      for (final line in _lines) {
-        subtotal += (line['amount'] as num).toDouble();
-        final idx = stockCopy.indexWhere((s) => s['id'] == line['itemId']);
-        if (idx != -1) {
-          final curQty = (stockCopy[idx]['qty'] as num?)?.toInt() ?? 0;
-          final used = (line['qty'] as num?)?.toInt() ?? 0;
-          stockCopy[idx]['qty'] = (curQty - used).clamp(0, 999999);
-        }
-      }
-
-      final discount = double.tryParse(_discountCtrl.text.trim()) ?? 0;
-      final grandTotal = (subtotal - discount).clamp(0, double.infinity).toDouble();
-      final prevBal = widget.data.partyBalance(party['id'].toString());
-      final billNo = 'SPT-${widget.data.nextInvoiceSeq.toString().padLeft(3, '0')}';
-
-      final inv = <String, dynamic>{
-        'id': 'inv_${DateTime.now().millisecondsSinceEpoch}',
-        'billNo': billNo,
-        'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
-        'partyId': party['id'],
-        'partyName': party['name'],
-        'items': List<JsonMap>.from(_lines),
-        'subtotal': subtotal,
-        'discount': discount,
-        'grandTotal': grandTotal,
-        'previousBalance': prevBal,
-        'netPayable': grandTotal + prevBal,
-      };
-
-      final invoicesCopy = [inv, ...widget.data.invoices];
-      await widget.onSave(
-        BusinessData(
-          stock: stockCopy,
-          parties: widget.data.parties,
-          invoices: invoicesCopy,
-          payments: widget.data.payments,
-          nextInvoiceSeq: widget.data.nextInvoiceSeq + 1,
-        ),
-      );
-
-      setState(() {
-        _lines.clear();
-        _discountCtrl.text = '0';
-      });
-      if (mounted) await _printInvoicePdf(inv);
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final prevBal = _selectedPartyId == null ? 0.0 : widget.data.partyBalance(_selectedPartyId!);
-    double subtotal = 0;
-    for (final l in _lines) {
-      subtotal += (l['amount'] as num).toDouble();
-    }
-    final discount = double.tryParse(_discountCtrl.text.trim()) ?? 0;
-    final grand = (subtotal - discount).clamp(0, double.infinity).toDouble();
-
-    return ListView(
-      padding: const EdgeInsets.all(14),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Row(
               children: [
-                DropdownButtonFormField<String>(
-                  value: _selectedPartyId,
-                  decoration: const InputDecoration(
-                    labelText: 'Select Party',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: widget.data.parties
-                      .map(
-                        (p) => DropdownMenuItem(
-                          value: p['id'].toString(),
-                          child: Text(p['name'].toString()),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'TOTAL RECEIVABLE',
+                        style: TextStyle(color: Colors.amber, fontSize: 11, letterSpacing: 1.2),
+                      ),
+                      const SizedBox(height: 6),
+                      TweenAnimationBuilder<double>(
+                        tween: Tween(begin: 0, end: receivable),
+                        duration: const Duration(milliseconds: 650),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, v, __) => Text(
+                          fmtINR(v),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 28,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      )
-                      .toList(),
-                  onChanged: (v) => setState(() => _selectedPartyId = v),
-                ),
-                const SizedBox(height: 8),
-                Text('Previous Balance (incl. Opening): ${fmtINR(prevBal)}'),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  value: null,
-                  hint: const Text('+ Add Stock Item to Bill'),
-                  decoration: const InputDecoration(border: OutlineInputBorder()),
-                  items: widget.data.stock
-                      .map(
-                        (s) => DropdownMenuItem(
-                          value: s['id'].toString(),
-                          child: Text('${s['name']} (${fmtINR((s['rate'] as num?) ?? 0)})'),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (id) {
-                    if (id == null) return;
-                    final s = widget.data.stock.firstWhere((e) => e['id'] == id);
-                    final rate = (s['rate'] as num?)?.toDouble() ?? 0;
-                    setState(() {
-                      _lines.add({
-                        'itemId': s['id'],
-                        'sku': s['sku'],
-                        'name': s['name'],
-                        'qty': 1,
-                        'rate': rate,
-                        'amount': rate,
-                      });
-                    });
-                  },
-                ),
-                const SizedBox(height: 10),
-                ..._lines.map(
-                  (l) => ListTile(
-                    dense: true,
-                    title: Text('${l['name']} x ${l['qty']}'),
-                    trailing: Text(fmtINR((l['amount'] as num?) ?? 0)),
+                      ),
+                    ],
                   ),
                 ),
-                TextField(
-                  controller: _discountCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Discount (₹)'),
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Net Payable: ${fmtINR(grand + prevBal)}',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-                const SizedBox(height: 10),
                 FilledButton.icon(
-                  onPressed: _saving ? null : _saveInvoice,
-                  icon: const Icon(Icons.picture_as_pdf),
-                  label: Text(_saving ? 'Saving...' : 'Save & Print PDF'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFD97706),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  ),
+                  onPressed: () => onGoTab(2),
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('New Bill'),
                 ),
               ],
             ),
           ),
         ),
         const SizedBox(height: 12),
-        const Text(
-          'Saved Invoices',
-          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-        ...widget.data.invoices.map(
-          (inv) => Card(
-            child: ListTile(
-              title: Text('${inv['billNo']} — ${inv['partyName']}'),
-              subtitle: Text('${inv['date']} · ${fmtINR((inv['grandTotal'] as num?) ?? 0)}'),
-              trailing: IconButton(
-                icon: const Icon(Icons.print),
-                onPressed: () => _printInvoicePdf(inv),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class LedgerTab extends StatelessWidget {
-  final BusinessData data;
-  final Future<void> Function(BusinessData) onSave;
-  const LedgerTab({super.key, required this.data, required this.onSave});
-
-  Future<void> _openPartyDialog(BuildContext context, {JsonMap? existing}) async {
-    final nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
-    final phoneCtrl = TextEditingController(text: existing?['phone']?.toString() ?? '');
-    final notesCtrl = TextEditingController(text: existing?['notes']?.toString() ?? '');
-    final openingCtrl = TextEditingController(
-      text: ((existing?['openingBalance'] as num?)?.toDouble() ?? 0).toString(),
-    );
-
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text(existing == null ? 'Add Party' : 'Edit Party & Opening Balance'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+        SmoothReveal(
+          delayMs: 80,
+          child: GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.55,
             children: [
-              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Party Name')),
-              TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Phone')),
-              TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Area / Notes')),
-              TextField(
-                controller: openingCtrl,
-                keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Opening Balance / જૂની બાકી (₹)',
-                  helperText: '+ for due, - for advance',
-                ),
-              ),
+              _KpiCard(title: 'Stock Value', value: fmtINR(stockValue), color: const Color(0xFF0F172A)),
+              _KpiCard(title: 'Low Stock', value: '$lowStock', color: Colors.red.shade700),
+              _KpiCard(title: 'Party Folders', value: '${data.parties.length}', color: const Color(0xFFD97706)),
+              _KpiCard(title: 'Invoices', value: '${data.invoices.length}', color: Colors.green.shade700),
             ],
           ),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
-        ],
-      ),
-    );
-    if (ok != true || nameCtrl.text.trim().isEmpty) return;
-
-    final list = List<JsonMap>.from(data.parties);
-    final party = <String, dynamic>{
-      'id': existing?['id'] ?? 'party_${DateTime.now().millisecondsSinceEpoch}',
-      'name': nameCtrl.text.trim(),
-      'phone': phoneCtrl.text.trim(),
-      'notes': notesCtrl.text.trim(),
-      'openingBalance': double.tryParse(openingCtrl.text.trim()) ?? 0,
-    };
-
-    if (existing == null) {
-      list.insert(0, party);
-    } else {
-      final idx = list.indexWhere((e) => e['id'] == existing['id']);
-      if (idx != -1) list[idx] = party;
-    }
-
-    await onSave(
-      BusinessData(
-        stock: data.stock,
-        parties: list,
-        invoices: data.invoices,
-        payments: data.payments,
-        nextInvoiceSeq: data.nextInvoiceSeq,
-      ),
-    );
-  }
-
-  Future<void> _addPaymentDialog(BuildContext context, JsonMap party) async {
-    final amtCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text('Record Payment — ${party['name']}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: amtCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Amount (₹)'),
-            ),
-            TextField(
-              controller: noteCtrl,
-              decoration: const InputDecoration(labelText: 'Mode / Notes'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save Payment')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    final amount = double.tryParse(amtCtrl.text.trim()) ?? 0;
-    if (amount <= 0) return;
-
-    final paymentsCopy = <JsonMap>[
-      {
-        'id': 'pay_${DateTime.now().millisecondsSinceEpoch}',
-        'partyId': party['id'],
-        'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
-        'amount': amount,
-        'mode': 'Cash/UPI',
-        'note': noteCtrl.text.trim(),
-      },
-      ...data.payments,
-    ];
-    await onSave(
-      BusinessData(
-        stock: data.stock,
-        parties: data.parties,
-        invoices: data.invoices,
-        payments: paymentsCopy,
-        nextInvoiceSeq: data.nextInvoiceSeq,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openPartyDialog(context),
-        icon: const Icon(Icons.person_add),
-        label: const Text('Add Party'),
-      ),
-      body: ListView.builder(
-        padding: const EdgeInsets.all(12),
-        itemCount: data.parties.length,
-        itemBuilder: (context, i) {
-          final p = data.parties[i];
-          final id = p['id'].toString();
-          final bal = data.partyBalance(id);
-          final opening = data.partyOpening(id);
-          return Card(
-            child: ListTile(
-              title: Text(p['name'].toString()),
-              subtitle: Text('Opening: ${fmtINR(opening)} · ${p['phone'] ?? ''}'),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    fmtINR(bal),
-                    style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      color: bal > 0 ? Colors.red : Colors.green.shade700,
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.payments),
-                    tooltip: 'Record Payment',
-                    onPressed: () => _addPaymentDialog(context, p),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.edit),
-                    tooltip: 'Edit Party',
-                    onPressed: () => _openPartyDialog(context, existing: p),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
+        const SizedBox(height: 16),
+        const Text('Recent Invoices', style: TextStyle(font
