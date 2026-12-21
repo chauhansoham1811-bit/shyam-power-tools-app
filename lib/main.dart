@@ -54,7 +54,7 @@ class ShyamPowerToolsApp extends StatelessWidget {
           secondary: const Color(0xFFD97706),
         ),
         scaffoldBackgroundColor: const Color(0xFFF1F5F9),
-        cardTheme: CardThemeData(
+        cardTheme: CardTheme(
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
@@ -1216,8 +1216,10 @@ class _BillingTabState extends State<BillingTab> {
               ),
             ),
             const Divider(),
-            Text('Net Payable: ${fmtINR(grandTotal + prevBal)}',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            Text(
+              'Net Payable: ${fmtINR(grandTotal + prevBal)}',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
             const SizedBox(height: 14),
             FilledButton.icon(
               onPressed: () => Navigator.pop(context, 'save_pdf'),
