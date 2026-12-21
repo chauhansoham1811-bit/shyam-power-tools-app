@@ -7,6 +7,8 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+typedef JsonMap = Map<String, dynamic>;
+
 const String kFirmName = 'Shyam Power Tools';
 const String kFirmAddress = 'Katargam, Surat - 395004';
 const String kFirmPhones = '93289 40531 | 94262 32123';
@@ -139,13 +141,19 @@ class _LoginScreenState extends State<LoginScreen> {
                   TextField(
                     controller: _emailCtrl,
                     keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(labelText: 'Email', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     controller: _passCtrl,
                     obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Password', border: OutlineInputBorder()),
+                    decoration: const InputDecoration(
+                      labelText: 'Password',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   FilledButton(
@@ -163,10 +171,10 @@ class _LoginScreenState extends State<LoginScreen> {
 }
 
 class BusinessData {
-  final List> stock;
-  final List> parties;
-  final List> invoices;
-  final List> payments;
+  final List<JsonMap> stock;
+  final List<JsonMap> parties;
+  final List<JsonMap> invoices;
+  final List<JsonMap> payments;
   final int nextInvoiceSeq;
 
   BusinessData({
@@ -177,14 +185,16 @@ class BusinessData {
     required this.nextInvoiceSeq,
   });
 
-  factory BusinessData.fromMap(Map<String, dynamic>? raw) {
-    final map = raw ?? {};
-    List> castList(dynamic v) {
-      if (v is! List) return [];
-      return v.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  factory BusinessData.fromMap(JsonMap? raw) {
+    final map = raw ?? <String, dynamic>{};
+    List<JsonMap> castList(dynamic v) {
+      if (v is! List) return <JsonMap>[];
+      return v.map((e) => JsonMap.from(e as Map)).toList();
     }
 
-    final settings = map['settings'] is Map ? Map<String, dynamic>.from(map['settings'] as Map) : {};
+    final settings = map['settings'] is Map
+        ? JsonMap.from(map['settings'] as Map)
+        : <String, dynamic>{};
     return BusinessData(
       stock: castList(map['stock']),
       parties: castList(map['parties']),
@@ -195,7 +205,10 @@ class BusinessData {
   }
 
   double partyOpening(String partyId) {
-    final p = parties.firstWhere((e) => e['id'] == partyId, orElse: () => const {});
+    final p = parties.firstWhere(
+      (e) => e['id'] == partyId,
+      orElse: () => const <String, dynamic>{},
+    );
     return (p['openingBalance'] as num?)?.toDouble() ?? 0;
   }
 
@@ -231,7 +244,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
-  final DocumentReference> _docRef =
+  final DocumentReference<JsonMap> _docRef =
       FirebaseFirestore.instance.doc(kDocPath);
 
   Future<void> _saveData(BusinessData data) async {
@@ -249,7 +262,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<DocumentSnapshot>>(
+    return StreamBuilder<DocumentSnapshot<JsonMap>>(
       stream: _docRef.snapshots(),
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
@@ -270,8 +283,14 @@ class _HomeShellState extends State<HomeShell> {
             title: const Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(kFirmName, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                Text('Live sync active', style: TextStyle(fontSize: 11, color: Colors.greenAccent)),
+                Text(
+                  kFirmName,
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                Text(
+                  'Live sync active',
+                  style: TextStyle(fontSize: 11, color: Colors.greenAccent),
+                ),
               ],
             ),
             actions: [
@@ -290,7 +309,10 @@ class _HomeShellState extends State<HomeShell> {
               NavigationDestination(icon: Icon(Icons.dashboard), label: 'Dashboard'),
               NavigationDestination(icon: Icon(Icons.inventory_2), label: 'Stock'),
               NavigationDestination(icon: Icon(Icons.receipt_long), label: 'Billing'),
-              NavigationDestination(icon: Icon(Icons.account_balance_wallet), label: 'Ledger'),
+              NavigationDestination(
+                icon: Icon(Icons.account_balance_wallet),
+                label: 'Ledger',
+              ),
             ],
           ),
         );
@@ -332,10 +354,22 @@ class DashboardTab extends StatelessWidget {
           crossAxisSpacing: 10,
           childAspectRatio: 1.55,
           children: [
-            _KpiCard(title: 'Stock Value', value: fmtINR(stockValue), color: const Color(0xFF0F172A)),
+            _KpiCard(
+              title: 'Stock Value',
+              value: fmtINR(stockValue),
+              color: const Color(0xFF0F172A),
+            ),
             _KpiCard(title: 'Low Stock', value: '$lowStock', color: Colors.red.shade700),
-            _KpiCard(title: 'Receivable', value: fmtINR(receivable), color: Colors.red.shade700),
-            _KpiCard(title: 'Invoices', value: '${data.invoices.length}', color: Colors.green.shade700),
+            _KpiCard(
+              title: 'Receivable',
+              value: fmtINR(receivable),
+              color: Colors.red.shade700,
+            ),
+            _KpiCard(
+              title: 'Invoices',
+              value: '${data.invoices.length}',
+              color: Colors.green.shade700,
+            ),
           ],
         ),
         const SizedBox(height: 14),
@@ -361,15 +395,20 @@ class DashboardTab extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        const Text('Recent Invoices', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const Text(
+          'Recent Invoices',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
         const SizedBox(height: 8),
         ...data.invoices.take(5).map(
           (inv) => Card(
             child: ListTile(
               title: Text('${inv['billNo']} — ${inv['partyName']}'),
               subtitle: Text('${inv['date'] ?? ''}'),
-              trailing: Text(fmtINR((inv['grandTotal'] as num?) ?? 0),
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              trailing: Text(
+                fmtINR((inv['grandTotal'] as num?) ?? 0),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
             ),
           ),
         ),
@@ -397,7 +436,10 @@ class _KpiCard extends StatelessWidget {
             const SizedBox(height: 6),
             FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color)),
+              child: Text(
+                value,
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color),
+              ),
             ),
           ],
         ),
@@ -411,7 +453,7 @@ class StockTab extends StatelessWidget {
   final Future<void> Function(BusinessData) onSave;
   const StockTab({super.key, required this.data, required this.onSave});
 
-  Future<void> _openStockDialog(BuildContext context, {Map<String, dynamic>? existing}) async {
+  Future<void> _openStockDialog(BuildContext context, {JsonMap? existing}) async {
     final skuCtrl = TextEditingController(text: existing?['sku']?.toString() ?? '');
     final nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
     final catCtrl = TextEditingController(text: existing?['category']?.toString() ?? 'Tools');
@@ -430,9 +472,21 @@ class StockTab extends StatelessWidget {
               TextField(controller: skuCtrl, decoration: const InputDecoration(labelText: 'SKU')),
               TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Item Name')),
               TextField(controller: catCtrl, decoration: const InputDecoration(labelText: 'Category')),
-              TextField(controller: qtyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qty')),
-              TextField(controller: minCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Min Stock')),
-              TextField(controller: rateCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Sale Rate (₹)')),
+              TextField(
+                controller: qtyCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Qty'),
+              ),
+              TextField(
+                controller: minCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Min Stock'),
+              ),
+              TextField(
+                controller: rateCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Sale Rate (₹)'),
+              ),
             ],
           ),
         ),
@@ -444,8 +498,8 @@ class StockTab extends StatelessWidget {
     );
     if (ok != true || nameCtrl.text.trim().isEmpty) return;
 
-    final list = List>.from(data.stock);
-    final item = {
+    final list = List<JsonMap>.from(data.stock);
+    final item = <String, dynamic>{
       'id': existing?['id'] ?? 'stk_${DateTime.now().millisecondsSinceEpoch}',
       'sku': skuCtrl.text.trim().toUpperCase(),
       'name': nameCtrl.text.trim(),
@@ -462,13 +516,15 @@ class StockTab extends StatelessWidget {
       if (idx != -1) list[idx] = item;
     }
 
-    await onSave(BusinessData(
-      stock: list,
-      parties: data.parties,
-      invoices: data.invoices,
-      payments: data.payments,
-      nextInvoiceSeq: data.nextInvoiceSeq,
-    ));
+    await onSave(
+      BusinessData(
+        stock: list,
+        parties: data.parties,
+        invoices: data.invoices,
+        payments: data.payments,
+        nextInvoiceSeq: data.nextInvoiceSeq,
+      ),
+    );
   }
 
   @override
@@ -526,20 +582,23 @@ class BillingTab extends StatefulWidget {
 
 class _BillingTabState extends State<BillingTab> {
   String? _selectedPartyId;
-  final List> _lines = [];
+  final List<JsonMap> _lines = <JsonMap>[];
   final _discountCtrl = TextEditingController(text: '0');
   bool _saving = false;
 
-  Future<void> _printInvoicePdf(Map<String, dynamic> inv) async {
+  Future<void> _printInvoicePdf(JsonMap inv) async {
     final doc = pw.Document();
-    final items = (inv['items'] as List?) ?? [];
+    final items = (inv['items'] as List?) ?? const [];
     doc.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
         build: (_) => pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            pw.Text(kFirmName, style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold)),
+            pw.Text(
+              kFirmName,
+              style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold),
+            ),
             pw.Text('$kFirmAddress | Mo: $kFirmPhones'),
             pw.Divider(),
             pw.Row(
@@ -553,12 +612,14 @@ class _BillingTabState extends State<BillingTab> {
             pw.TableHelper.fromTextArray(
               headers: ['Item', 'Qty', 'Rate', 'Amount'],
               data: items
-                  .map((e) => [
-                        '${e['name']}',
-                        '${e['qty']}',
-                        '${e['rate']}',
-                        '${e['amount']}',
-                      ])
+                  .map(
+                    (e) => [
+                      '${e['name']}',
+                      '${e['qty']}',
+                      '${e['rate']}',
+                      '${e['amount']}',
+                    ],
+                  )
                   .toList(),
             ),
             pw.SizedBox(height: 12),
@@ -569,5 +630,368 @@ class _BillingTabState extends State<BillingTab> {
                 children: [
                   pw.Text('Invoice Total: ${fmtINR((inv['grandTotal'] as num?) ?? 0)}'),
                   pw.Text('Previous Balance: ${fmtINR((inv['previousBalance'] as num?) ?? 0)}'),
-                  pw.Text('Net Payable: ${fmtINR((inv['netPayable'] as num?) ?? 0)}',
-                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold)
+                  pw.Text(
+                    'Net Payable: ${fmtINR((inv['netPayable'] as num?) ?? 0)}',
+                    style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await Printing.layoutPdf(onLayout: (_) async => doc.save());
+  }
+
+  Future<void> _saveInvoice() async {
+    if (_selectedPartyId == null || _lines.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select a party and add at least 1 item')),
+      );
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final party = widget.data.parties.firstWhere((p) => p['id'] == _selectedPartyId);
+      final stockCopy = widget.data.stock.map((e) => JsonMap.from(e)).toList();
+      double subtotal = 0;
+      for (final line in _lines) {
+        subtotal += (line['amount'] as num).toDouble();
+        final idx = stockCopy.indexWhere((s) => s['id'] == line['itemId']);
+        if (idx != -1) {
+          final curQty = (stockCopy[idx]['qty'] as num?)?.toInt() ?? 0;
+          final used = (line['qty'] as num?)?.toInt() ?? 0;
+          stockCopy[idx]['qty'] = (curQty - used).clamp(0, 999999);
+        }
+      }
+
+      final discount = double.tryParse(_discountCtrl.text.trim()) ?? 0;
+      final grandTotal = (subtotal - discount).clamp(0, double.infinity).toDouble();
+      final prevBal = widget.data.partyBalance(party['id'].toString());
+      final billNo = 'SPT-${widget.data.nextInvoiceSeq.toString().padLeft(3, '0')}';
+
+      final inv = <String, dynamic>{
+        'id': 'inv_${DateTime.now().millisecondsSinceEpoch}',
+        'billNo': billNo,
+        'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
+        'partyId': party['id'],
+        'partyName': party['name'],
+        'items': List<JsonMap>.from(_lines),
+        'subtotal': subtotal,
+        'discount': discount,
+        'grandTotal': grandTotal,
+        'previousBalance': prevBal,
+        'netPayable': grandTotal + prevBal,
+      };
+
+      final invoicesCopy = [inv, ...widget.data.invoices];
+      await widget.onSave(
+        BusinessData(
+          stock: stockCopy,
+          parties: widget.data.parties,
+          invoices: invoicesCopy,
+          payments: widget.data.payments,
+          nextInvoiceSeq: widget.data.nextInvoiceSeq + 1,
+        ),
+      );
+
+      setState(() {
+        _lines.clear();
+        _discountCtrl.text = '0';
+      });
+      if (mounted) await _printInvoicePdf(inv);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prevBal = _selectedPartyId == null ? 0.0 : widget.data.partyBalance(_selectedPartyId!);
+    double subtotal = 0;
+    for (final l in _lines) {
+      subtotal += (l['amount'] as num).toDouble();
+    }
+    final discount = double.tryParse(_discountCtrl.text.trim()) ?? 0;
+    final grand = (subtotal - discount).clamp(0, double.infinity).toDouble();
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: _selectedPartyId,
+                  decoration: const InputDecoration(
+                    labelText: 'Select Party',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: widget.data.parties
+                      .map(
+                        (p) => DropdownMenuItem(
+                          value: p['id'].toString(),
+                          child: Text(p['name'].toString()),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) => setState(() => _selectedPartyId = v),
+                ),
+                const SizedBox(height: 8),
+                Text('Previous Balance (incl. Opening): ${fmtINR(prevBal)}'),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: null,
+                  hint: const Text('+ Add Stock Item to Bill'),
+                  decoration: const InputDecoration(border: OutlineInputBorder()),
+                  items: widget.data.stock
+                      .map(
+                        (s) => DropdownMenuItem(
+                          value: s['id'].toString(),
+                          child: Text('${s['name']} (${fmtINR((s['rate'] as num?) ?? 0)})'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (id) {
+                    if (id == null) return;
+                    final s = widget.data.stock.firstWhere((e) => e['id'] == id);
+                    final rate = (s['rate'] as num?)?.toDouble() ?? 0;
+                    setState(() {
+                      _lines.add({
+                        'itemId': s['id'],
+                        'sku': s['sku'],
+                        'name': s['name'],
+                        'qty': 1,
+                        'rate': rate,
+                        'amount': rate,
+                      });
+                    });
+                  },
+                ),
+                const SizedBox(height: 10),
+                ..._lines.map(
+                  (l) => ListTile(
+                    dense: true,
+                    title: Text('${l['name']} x ${l['qty']}'),
+                    trailing: Text(fmtINR((l['amount'] as num?) ?? 0)),
+                  ),
+                ),
+                TextField(
+                  controller: _discountCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Discount (₹)'),
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Net Payable: ${fmtINR(grand + prevBal)}',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: _saving ? null : _saveInvoice,
+                  icon: const Icon(Icons.picture_as_pdf),
+                  label: Text(_saving ? 'Saving...' : 'Save & Print PDF'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Saved Invoices',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        ),
+        ...widget.data.invoices.map(
+          (inv) => Card(
+            child: ListTile(
+              title: Text('${inv['billNo']} — ${inv['partyName']}'),
+              subtitle: Text('${inv['date']} · ${fmtINR((inv['grandTotal'] as num?) ?? 0)}'),
+              trailing: IconButton(
+                icon: const Icon(Icons.print),
+                onPressed: () => _printInvoicePdf(inv),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class LedgerTab extends StatelessWidget {
+  final BusinessData data;
+  final Future<void> Function(BusinessData) onSave;
+  const LedgerTab({super.key, required this.data, required this.onSave});
+
+  Future<void> _openPartyDialog(BuildContext context, {JsonMap? existing}) async {
+    final nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
+    final phoneCtrl = TextEditingController(text: existing?['phone']?.toString() ?? '');
+    final notesCtrl = TextEditingController(text: existing?['notes']?.toString() ?? '');
+    final openingCtrl = TextEditingController(
+      text: ((existing?['openingBalance'] as num?)?.toDouble() ?? 0).toString(),
+    );
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(existing == null ? 'Add Party' : 'Edit Party & Opening Balance'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Party Name')),
+              TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Phone')),
+              TextField(controller: notesCtrl, decoration: const InputDecoration(labelText: 'Area / Notes')),
+              TextField(
+                controller: openingCtrl,
+                keyboardType: const TextInputType.numberWithOptions(signed: true, decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Opening Balance / જૂની બાકી (₹)',
+                  helperText: '+ for due, - for advance',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok != true || nameCtrl.text.trim().isEmpty) return;
+
+    final list = List<JsonMap>.from(data.parties);
+    final party = <String, dynamic>{
+      'id': existing?['id'] ?? 'party_${DateTime.now().millisecondsSinceEpoch}',
+      'name': nameCtrl.text.trim(),
+      'phone': phoneCtrl.text.trim(),
+      'notes': notesCtrl.text.trim(),
+      'openingBalance': double.tryParse(openingCtrl.text.trim()) ?? 0,
+    };
+
+    if (existing == null) {
+      list.insert(0, party);
+    } else {
+      final idx = list.indexWhere((e) => e['id'] == existing['id']);
+      if (idx != -1) list[idx] = party;
+    }
+
+    await onSave(
+      BusinessData(
+        stock: data.stock,
+        parties: list,
+        invoices: data.invoices,
+        payments: data.payments,
+        nextInvoiceSeq: data.nextInvoiceSeq,
+      ),
+    );
+  }
+
+  Future<void> _addPaymentDialog(BuildContext context, JsonMap party) async {
+    final amtCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('Record Payment — ${party['name']}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: amtCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Amount (₹)'),
+            ),
+            TextField(
+              controller: noteCtrl,
+              decoration: const InputDecoration(labelText: 'Mode / Notes'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save Payment')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final amount = double.tryParse(amtCtrl.text.trim()) ?? 0;
+    if (amount <= 0) return;
+
+    final paymentsCopy = <JsonMap>[
+      {
+        'id': 'pay_${DateTime.now().millisecondsSinceEpoch}',
+        'partyId': party['id'],
+        'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
+        'amount': amount,
+        'mode': 'Cash/UPI',
+        'note': noteCtrl.text.trim(),
+      },
+      ...data.payments,
+    ];
+    await onSave(
+      BusinessData(
+        stock: data.stock,
+        parties: data.parties,
+        invoices: data.invoices,
+        payments: paymentsCopy,
+        nextInvoiceSeq: data.nextInvoiceSeq,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openPartyDialog(context),
+        icon: const Icon(Icons.person_add),
+        label: const Text('Add Party'),
+      ),
+      body: ListView.builder(
+        padding: const EdgeInsets.all(12),
+        itemCount: data.parties.length,
+        itemBuilder: (context, i) {
+          final p = data.parties[i];
+          final id = p['id'].toString();
+          final bal = data.partyBalance(id);
+          final opening = data.partyOpening(id);
+          return Card(
+            child: ListTile(
+              title: Text(p['name'].toString()),
+              subtitle: Text('Opening: ${fmtINR(opening)} · ${p['phone'] ?? ''}'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    fmtINR(bal),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: bal > 0 ? Colors.red : Colors.green.shade700,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.payments),
+                    tooltip: 'Record Payment',
+                    onPressed: () => _addPaymentDialog(context, p),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.edit),
+                    tooltip: 'Edit Party',
+                    onPressed: () => _openPartyDialog(context, existing: p),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
