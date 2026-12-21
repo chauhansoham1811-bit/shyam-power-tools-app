@@ -30,13 +30,15 @@ jobs:
             flutter create --platforms=android --org com.shyampowertools --project-name shyam_power_tools .
           fi
 
-      - name: Set Android minSdk to 23 for Firebase Auth
+      - name: Force Android minSdk to 23
         run: |
           if [ -f "android/app/build.gradle.kts" ]; then
-            sed -i 's/minSdk = [0-9]\+/minSdk = 23/g; s/minSdkVersion([0-9]\+)/minSdkVersion(23)/g' android/app/build.gradle.kts
+            sed -i -E 's/minSdk[[:space:]]*=[[:space:]]*(flutter\.minSdkVersion|[0-9]+)/minSdk = 23/g; s/minSdkVersion\((flutter\.minSdkVersion|[0-9]+)\)/minSdkVersion(23)/g' android/app/build.gradle.kts
+            grep -n "minSdk" android/app/build.gradle.kts || true
           fi
           if [ -f "android/app/build.gradle" ]; then
-            sed -i 's/minSdkVersion [0-9]\+/minSdkVersion 23/g; s/minSdk = [0-9]\+/minSdk = 23/g' android/app/build.gradle
+            sed -i -E 's/minSdkVersion[[:space:]]+(flutter\.minSdkVersion|[0-9]+)/minSdkVersion 23/g; s/minSdk[[:space:]]*=[[:space:]]*(flutter\.minSdkVersion|[0-9]+)/minSdk = 23/g' android/app/build.gradle
+            grep -n "minSdk" android/app/build.gradle || true
           fi
 
       - name: Get dependencies
