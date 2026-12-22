@@ -19,6 +19,13 @@ const String kFirmAddress = 'Katargam, Surat - 395004';
 const String kFirmPhones = '93289 40531 | 94262 32123';
 const String kDocPath = 'businesses/shyam_power_tools';
 
+// Fixed, immutable categories (Requirement 5)
+const List<String> kFixedCategories = [
+  'Tools',
+  'Spare Parts',
+  'Accessories',
+];
+
 const FirebaseOptions kFirebaseOptions = FirebaseOptions(
   apiKey: 'AIzaSyCSRenCCPKmD8yjRyDSTxqPHvmrEYAi-mM',
   authDomain: 'shyam-power-tools.firebaseapp.com',
@@ -45,8 +52,9 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
 
   static const int _midnightId = 1200;
+  static const int _overdueId = 2100;
   static const String _channelId = 'spt_daily_closing';
-  static const String _channelName = 'Shyam Power Tools Daily Closing';
+  static const String _channelName = 'Shyam Power Tools Alerts';
 
   Future<void> init() async {
     tz.initializeTimeZones();
@@ -76,13 +84,11 @@ class NotificationService {
     required double todaySales,
     required double todayCollection,
   }) async {
-    final body =
-        'વેચાણ: ${fmtINR(todaySales)} · જમા: ${fmtINR(todayCollection)}';
     const details = NotificationDetails(
       android: AndroidNotificationDetails(
         _channelId,
         _channelName,
-        channelDescription: 'રોજ રાતે 12 વાગ્યાનો હિસાબ',
+        channelDescription: 'Daily 12:00 AM closing summary',
         importance: Importance.max,
         priority: Priority.high,
         playSound: true,
@@ -91,14 +97,32 @@ class NotificationService {
     );
     await _plugin.zonedSchedule(
       _midnightId,
-      'Shyam Power Tools · 12:00 AM Closing',
-      body,
+      'Daily Closing Summary',
+      'Sales: ${fmtINR(todaySales)} | Collected: ${fmtINR(todayCollection)}',
       _nextMidnightIst(),
       details,
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
       matchDateTimeComponents: DateTimeComponents.time,
+    );
+  }
+
+  Future<void> notifyOverdue21Days(int count, String sample) async {
+    if (count <= 0) return;
+    const details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        _channelId,
+        _channelName,
+        importance: Importance.high,
+        priority: Priority.high,
+      ),
+    );
+    await _plugin.show(
+      _overdueId,
+      '21-Day Payment Reminder',
+      '$count invoice(s) overdue: $sample',
+      details,
     );
   }
 
@@ -116,8 +140,8 @@ class NotificationService {
     );
     await _plugin.show(
       1201,
-      'Test · 12:00 AM Closing',
-      'વેચાણ: ${fmtINR(todaySales)} · જમા: ${fmtINR(todayCollection)}',
+      'Test Daily Closing',
+      'Sales: ${fmtINR(todaySales)} | Collected: ${fmtINR(todayCollection)}',
       details,
     );
   }
@@ -158,43 +182,32 @@ class ShyamPowerToolsApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const AuthGate(),
+      home: const SplashGate(),
     );
   }
 }
 
-/// Heavy motion primitives (staggered spring/elastic entrance, glow pulse, animated bar)
-class HeavyMotionCard extends StatefulWidget {
-  final Widget child;
-  final int index;
-  final Color? glowColor;
-
-  const HeavyMotionCard({
-    super.key,
-    required this.child,
-    this.index = 0,
-    this.glowColor,
-  });
+class SplashGate extends StatefulWidget {
+  const SplashGate({super.key});
 
   @override
-  State<HeavyMotionCard> createState() => _HeavyMotionCardState();
+  State<SplashGate> createState() => _SplashGateState();
 }
 
-class _HeavyMotionCardState extends State<HeavyMotionCard>
+class _SplashGateState extends State<SplashGate>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
-  late final Animation<double> _curve;
+  bool _done = false;
 
   @override
   void initState() {
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: Duration(milliseconds: (520 + widget.index * 70).clamp(520, 1100)),
-    );
-    _curve = CurvedAnimation(parent: _ctrl, curve: Curves.elasticOut);
-    Future.delayed(Duration(milliseconds: (widget.index * 45).clamp(0, 350)), () {
-      if (mounted) _ctrl.forward();
+      duration: const Duration(milliseconds: 1100),
+    )..forward();
+    Future.delayed(const Duration(milliseconds: 1300), () {
+      if (mounted) setState(() => _done = true);
     });
   }
 
@@ -206,128 +219,49 @@ class _HeavyMotionCardState extends State<HeavyMotionCard>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _curve,
-      builder: (context, child) {
-        final t = _curve.value;
-        final op = _ctrl.value.clamp(0.0, 1.0);
-        return Opacity(
-          opacity: op,
-          child: Transform.translate(
-            offset: Offset(0, (1 - op) * 32),
-            child: Transform.scale(
-              scale: (0.88 + 0.12 * t).clamp(0.75, 1.15),
-              child: Container(
-                decoration: widget.glowColor == null
-                    ? null
-                    : BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: widget.glowColor!.withOpacity(0.22 * op),
-                            blurRadius: 24,
-                            spreadRadius: 1,
-                          ),
-                        ],
+    if (_done) return const AuthGate();
+    return Scaffold(
+      body: Center(
+        child: ScaleTransition(
+          scale: CurvedAnimation(parent: _ctrl, curve: Curves.elasticOut),
+          child: FadeTransition(
+            opacity: _ctrl,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 96,
+                  height: 96,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(28),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFF59E0B), Color(0xFFB45309)],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.amber.withOpacity(0.45),
+                        blurRadius: 32,
                       ),
-                child: child,
-              ),
-            ),
-          ),
-        );
-      },
-      child: widget.child,
-    );
-  }
-}
-
-class PulseGlowBadge extends StatefulWidget {
-  final Widget child;
-  const PulseGlowBadge({super.key, required this.child});
-
-  @override
-  State<PulseGlowBadge> createState() => _PulseGlowBadgeState();
-}
-
-class _PulseGlowBadgeState extends State<PulseGlowBadge>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1400),
-    )..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (context, child) {
-        final wave = math.sin(_ctrl.value * math.pi);
-        return Transform.scale(
-          scale: 0.98 + 0.04 * wave,
-          child: child,
-        );
-      },
-      child: widget.child,
-    );
-  }
-}
-
-class AnimatedTargetBar extends StatelessWidget {
-  final String label;
-  final double done;
-  final double target;
-  final Color color;
-
-  const AnimatedTargetBar({
-    super.key,
-    required this.label,
-    required this.done,
-    required this.target,
-    required this.color,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final ratio = target <= 0 ? 0.0 : (done / target).clamp(0.0, 1.0);
-    final left = (target - done).clamp(0.0, double.infinity);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('$label Left: ${fmtINR(left)}'),
-            Text('${(ratio * 100).toStringAsFixed(0)}%'),
-          ],
-        ),
-        const SizedBox(height: 6),
-        TweenAnimationBuilder<double>(
-          tween: Tween(begin: 0, end: ratio),
-          duration: const Duration(milliseconds: 950),
-          curve: Curves.easeOutCubic,
-          builder: (context, v, _) => ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: v,
-              minHeight: 10,
-              color: color,
-              backgroundColor: const Color(0xFF1F2937),
+                    ],
+                  ),
+                  child: const Icon(Icons.handyman_rounded,
+                      size: 52, color: Colors.black),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  kFirmName,
+                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Industrial Ledger & Billing',
+                  style: TextStyle(color: Colors.amber, letterSpacing: 1.1),
+                ),
+              ],
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -375,7 +309,7 @@ class _LoginScreenState extends State<LoginScreen> {
         password: _passCtrl.text,
       );
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? 'Login failed');
+      setState(() => _error = e.message ?? 'Authentication failed');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -387,43 +321,62 @@ class _LoginScreenState extends State<LoginScreen> {
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: HeavyMotionCard(
-            glowColor: Colors.amber,
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(kFirmName,
-                        style: TextStyle(
-                            fontSize: 22, fontWeight: FontWeight.bold)),
-                    const Text('Locked Vault · Heavy Motion Dark Mode',
-                        style: TextStyle(color: Colors.amber)),
-                    const SizedBox(height: 16),
-                    if (_error != null)
-                      Text(_error!,
-                          style: const TextStyle(color: Colors.redAccent)),
-                    TextField(
-                        controller: _emailCtrl,
-                        decoration: const InputDecoration(labelText: 'Email')),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _passCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(labelText: 'Password'),
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: _loading ? null : _signIn,
-                      child: Text(_loading ? 'Signing in...' : 'Unlock'),
-                    ),
-                  ],
-                ),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(kFirmName,
+                      style:
+                          TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                  const Text('Secure Vault Sign-In',
+                      style: TextStyle(color: Colors.amber)),
+                  const SizedBox(height: 16),
+                  if (_error != null)
+                    Text(_error!,
+                        style: const TextStyle(color: Colors.redAccent)),
+                  TextField(
+                      controller: _emailCtrl,
+                      decoration: const InputDecoration(labelText: 'Email')),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _passCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Password'),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: _loading ? null : _signIn,
+                    child: Text(_loading ? 'Verifying...' : 'Unlock Vault'),
+                  ),
+                ],
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class SmoothReveal extends StatelessWidget {
+  final Widget child;
+  final int index;
+  const SmoothReveal({super.key, required this.child, this.index = 0});
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: (420 + index * 55).clamp(420, 950)),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, _) => Opacity(
+        opacity: t,
+        child: Transform.translate(
+          offset: Offset(0, (1 - t) * 18),
+          child: child,
         ),
       ),
     );
@@ -438,6 +391,7 @@ class BusinessData {
   final Map<String, JsonMap> partyLastRates;
   final Map<String, JsonMap> monthlyTargets;
   final int nextInvoiceSeq;
+  final String ownerUid;
 
   BusinessData({
     required this.stock,
@@ -447,6 +401,7 @@ class BusinessData {
     required this.partyLastRates,
     required this.monthlyTargets,
     required this.nextInvoiceSeq,
+    required this.ownerUid,
   });
 
   factory BusinessData.fromMap(JsonMap? raw) {
@@ -467,14 +422,22 @@ class BusinessData {
     final settings = map['settings'] is Map
         ? JsonMap.from(map['settings'] as Map)
         : <String, dynamic>{};
+
+    final rawStock = castList(map['stock']).map((s) {
+      final cat = s['category']?.toString() ?? '';
+      final normalized = kFixedCategories.contains(cat) ? cat : 'Tools';
+      return {...s, 'category': normalized};
+    }).toList();
+
     return BusinessData(
-      stock: castList(map['stock']),
+      stock: rawStock,
       parties: castList(map['parties']),
       invoices: castList(map['invoices']),
       payments: castList(map['payments']),
       partyLastRates: castMap(map['partyLastRates']),
       monthlyTargets: castMap(map['monthlyTargets']),
       nextInvoiceSeq: (settings['nextInvoiceSeq'] as num?)?.toInt() ?? 1,
+      ownerUid: map['ownerUid']?.toString() ?? '',
     );
   }
 
@@ -486,6 +449,7 @@ class BusinessData {
     Map<String, JsonMap>? partyLastRates,
     Map<String, JsonMap>? monthlyTargets,
     int? nextInvoiceSeq,
+    String? ownerUid,
   }) {
     return BusinessData(
       stock: stock ?? this.stock,
@@ -495,10 +459,17 @@ class BusinessData {
       partyLastRates: partyLastRates ?? this.partyLastRates,
       monthlyTargets: monthlyTargets ?? this.monthlyTargets,
       nextInvoiceSeq: nextInvoiceSeq ?? this.nextInvoiceSeq,
+      ownerUid: ownerUid ?? this.ownerUid,
     );
   }
 
   String get currentMonthKey => DateFormat('yyyy-MM').format(DateTime.now());
+
+  String get prevMonthKey {
+    final now = DateTime.now();
+    final prev = DateTime(now.year, now.month - 1, 1);
+    return DateFormat('yyyy-MM').format(prev);
+  }
 
   double salesTargetForMonth(String key) =>
       (monthlyTargets[key]?['salesTarget'] as num?)?.toDouble() ?? 500000;
@@ -558,6 +529,10 @@ class BusinessData {
 Future<Uint8List> buildInvoicePdfBytes(JsonMap inv) async {
   final doc = pw.Document();
   final items = (inv['items'] as List?) ?? const [];
+  final prevDue = (inv['previousBalance'] as num?)?.toDouble() ?? 0;
+  final billTotal = (inv['grandTotal'] as num?)?.toDouble() ?? 0;
+  final netPayable = (inv['netPayable'] as num?)?.toDouble() ?? (billTotal + prevDue);
+
   doc.addPage(
     pw.Page(
       pageFormat: PdfPageFormat.a4,
@@ -576,7 +551,7 @@ Future<Uint8List> buildInvoicePdfBytes(JsonMap inv) async {
                         color: PdfColors.amber,
                         fontSize: 20,
                         fontWeight: pw.FontWeight.bold)),
-                pw.Text('$kFirmAddress · $kFirmPhones',
+                pw.Text('$kFirmAddress | $kFirmPhones',
                     style: const pw.TextStyle(
                         color: PdfColors.white, fontSize: 10)),
               ],
@@ -584,13 +559,16 @@ Future<Uint8List> buildInvoicePdfBytes(JsonMap inv) async {
           ),
           pw.SizedBox(height: 12),
           pw.Text(
-              'Bill: ${inv['billNo']} · Party: ${inv['partyName']} · Date: ${inv['date']}'),
+              'Invoice: ${inv['billNo']}  |  Party: ${inv['partyName']}  |  Date: ${inv['date']}'),
+          if ((inv['biltyNo']?.toString() ?? '').isNotEmpty)
+            pw.Text('Bilty / LR No: ${inv['biltyNo']}'),
           pw.SizedBox(height: 10),
           pw.TableHelper.fromTextArray(
-            headers: ['Item', 'Qty', 'Rate', 'Amount'],
+            headers: ['Item', 'Category', 'Qty', 'Rate', 'Amount'],
             data: items
                 .map((e) => [
                       '${e['name']}',
+                      '${e['category'] ?? 'Tools'}',
                       '${e['qty']}',
                       fmtINR((e['rate'] as num?) ?? 0),
                       fmtINR((e['amount'] as num?) ?? 0),
@@ -600,10 +578,16 @@ Future<Uint8List> buildInvoicePdfBytes(JsonMap inv) async {
           pw.SizedBox(height: 12),
           pw.Align(
             alignment: pw.Alignment.centerRight,
-            child: pw.Text(
-                'Net Payable: ${fmtINR((inv['netPayable'] as num?) ?? inv['grandTotal'] ?? 0)}',
-                style:
-                    pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Text('Current Bill: ${fmtINR(billTotal)}'),
+                pw.Text('Previous Pending Balance: ${fmtINR(prevDue)}'),
+                pw.Text('Final Net Payable: ${fmtINR(netPayable)}',
+                    style: pw.TextStyle(
+                        fontSize: 14, fontWeight: pw.FontWeight.bold)),
+              ],
+            ),
           ),
         ],
       ),
@@ -612,7 +596,8 @@ Future<Uint8List> buildInvoicePdfBytes(JsonMap inv) async {
   return doc.save();
 }
 
-Future<Uint8List> buildStockPdfBytes(List<JsonMap> stock) async {
+Future<Uint8List> buildStockPdfBytes(
+    List<JsonMap> stock, String titleLabel) async {
   final doc = pw.Document();
   final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
   doc.addPage(
@@ -621,17 +606,17 @@ Future<Uint8List> buildStockPdfBytes(List<JsonMap> stock) async {
       build: (_) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          pw.Text('$kFirmName — Stock Report ($today)',
-              style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
+          pw.Text('$kFirmName - Stock Report ($titleLabel) - $today',
+              style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
           pw.SizedBox(height: 10),
           pw.TableHelper.fromTextArray(
-            headers: ['Item', 'SKU', 'Qty', 'Rate', 'Value'],
+            headers: ['Item', 'Category', 'Qty', 'Rate', 'Value'],
             data: stock.map((s) {
               final qty = (s['qty'] as num?)?.toInt() ?? 0;
               final rate = (s['rate'] as num?)?.toDouble() ?? 0;
               return [
                 '${s['name']}',
-                '${s['sku'] ?? ''}',
+                '${s['category'] ?? 'Tools'}',
                 '$qty',
                 fmtINR(rate),
                 fmtINR(qty * rate),
@@ -656,7 +641,7 @@ Future<Uint8List> buildPartyLedgerPdfBytes(
   for (final b in bills) {
     rows.add([
       '${b['date']}',
-      'Bill ${b['billNo']}',
+      'Invoice ${b['billNo']} (LR: ${b['biltyNo'] ?? '-'})',
       fmtINR((b['grandTotal'] as num?) ?? 0),
       '-',
     ]);
@@ -675,10 +660,10 @@ Future<Uint8List> buildPartyLedgerPdfBytes(
       build: (_) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          pw.Text('$kFirmName — Party Statement',
+          pw.Text('$kFirmName - Party Ledger',
               style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
           pw.Text(
-              'Party: ${party['name']} · Phone: ${party['phone'] ?? ''} · Opening: ${fmtINR((party['openingBalance'] as num?) ?? 0)}'),
+              'Party: ${party['name']} | Phone: ${party['phone'] ?? ''} | Opening: ${fmtINR((party['openingBalance'] as num?) ?? 0)}'),
           pw.SizedBox(height: 10),
           pw.TableHelper.fromTextArray(
             headers: ['Date', 'Particulars', 'Debit', 'Credit'],
@@ -707,11 +692,13 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
-  String? _lastScheduledDay;
+  String? _lastNotifiedDay;
   final _docRef = FirebaseFirestore.instance.doc(kDocPath);
 
   Future<void> _save(BusinessData d) async {
     final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final owner = d.ownerUid.isEmpty ? user.uid : d.ownerUid;
     await _docRef.set({
       'stock': d.stock,
       'parties': d.parties,
@@ -720,15 +707,16 @@ class _HomeShellState extends State<HomeShell> {
       'partyLastRates': d.partyLastRates,
       'monthlyTargets': d.monthlyTargets,
       'settings': {'nextInvoiceSeq': d.nextInvoiceSeq},
-      'ownerUid': user?.uid ?? '',
+      'ownerUid': owner,
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
 
-  void _syncMidnightAlarm(BusinessData d) {
+  void _syncAlerts(BusinessData d) {
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
-    if (_lastScheduledDay == today) return;
-    _lastScheduledDay = today;
+    if (_lastNotifiedDay == today) return;
+    _lastNotifiedDay = today;
+
     final todaySales = d.invoices
         .where((i) => i['date'] == today)
         .fold<double>(
@@ -736,14 +724,25 @@ class _HomeShellState extends State<HomeShell> {
     final todayPaid = d.payments
         .where((p) => p['date'] == today)
         .fold<double>(0, (s, p) => s + ((p['amount'] as num?)?.toDouble() ?? 0));
+
     NotificationService.instance.scheduleMidnightSummary(
       todaySales: todaySales,
       todayCollection: todayPaid,
     );
+
+    final overdue = d.overdueInvoices21Days();
+    if (overdue.isNotEmpty) {
+      final sample = overdue
+          .take(2)
+          .map((e) => '${e['partyName']} (${e['billNo']})')
+          .join(', ');
+      NotificationService.instance.notifyOverdue21Days(overdue.length, sample);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final currentUser = FirebaseAuth.instance.currentUser;
     return StreamBuilder<DocumentSnapshot<JsonMap>>(
       stream: _docRef.snapshots(),
       builder: (context, snap) {
@@ -752,36 +751,58 @@ class _HomeShellState extends State<HomeShell> {
               body: Center(child: CircularProgressIndicator()));
         }
         final data = BusinessData.fromMap(snap.data?.data());
-        _syncMidnightAlarm(data);
+        if (currentUser != null &&
+            data.ownerUid.isNotEmpty &&
+            data.ownerUid != currentUser.uid) {
+          return Scaffold(
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Unauthorized vault account.'),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () => FirebaseAuth.instance.signOut(),
+                    child: const Text('Sign Out'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        _syncAlerts(data);
+
         final pages = [
           DashboardTab(data: data, onSave: _save),
           StockTab(data: data, onSave: _save),
           FoldersTab(data: data, onSave: _save),
         ];
+
         return Scaffold(
           appBar: AppBar(
-            title: Text(kFirmName),
+            title: const Text(kFirmName),
             actions: [
               IconButton(
                 icon: const Icon(Icons.nights_stay_rounded),
-                tooltip: 'Midnight Summary',
-                onPressed: () => _showMidnightSummary(context, data),
+                tooltip: 'Closing Summary',
+                onPressed: () => _showClosingSheet(context, data),
               ),
               IconButton(
                 icon: const Icon(Icons.logout_rounded),
+                tooltip: 'Sign Out',
                 onPressed: () => FirebaseAuth.instance.signOut(),
               ),
             ],
           ),
           body: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 380),
-            switchInCurve: Curves.easeOutBack,
+            duration: const Duration(milliseconds: 340),
+            switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
             transitionBuilder: (child, anim) => FadeTransition(
               opacity: anim,
               child: SlideTransition(
                 position: Tween<Offset>(
-                  begin: const Offset(0.08, 0.03),
+                  begin: const Offset(0.05, 0),
                   end: Offset.zero,
                 ).animate(anim),
                 child: child,
@@ -789,19 +810,17 @@ class _HomeShellState extends State<HomeShell> {
             ),
             child: KeyedSubtree(key: ValueKey(_tab), child: pages[_tab]),
           ),
-          floatingActionButton: PulseGlowBadge(
-            child: FloatingActionButton.extended(
-              onPressed: () => _openQuickActions(context, data),
-              icon: const Icon(Icons.add),
-              label: const Text('Bill / Entry'),
-            ),
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: () => _openCreateInvoiceSheet(context, data),
+            icon: const Icon(Icons.receipt_long),
+            label: const Text('Create Invoice'),
           ),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,
             onDestinationSelected: (i) => setState(() => _tab = i),
             destinations: const [
               NavigationDestination(
-                  icon: Icon(Icons.analytics_rounded), label: 'Dashboard'),
+                  icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
               NavigationDestination(
                   icon: Icon(Icons.inventory_2_rounded), label: 'Stock'),
               NavigationDestination(
@@ -813,259 +832,318 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  void _openQuickActions(BuildContext context, BusinessData d) {
-    showModalBottomSheet(
-      context: context,
-      builder: (_) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.receipt_long, color: Colors.amber),
-              title: const Text('નવું બિલ બનાવો (Create Invoice)'),
-              onTap: () {
-                Navigator.pop(context);
-                _createInvoiceDialog(context, d);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.payments, color: Colors.lightBlueAccent),
-              title: const Text('પેમેન્ટ / જમા નોંધો (Add Payment)'),
-              onTap: () {
-                Navigator.pop(context);
-                _addPaymentDialog(context, d);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.person_add, color: Colors.greenAccent),
-              title: const Text('નવી પાર્ટી ઉમેરો (Add Party)'),
-              onTap: () {
-                Navigator.pop(context);
-                _addPartyDialog(context, d);
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _addPartyDialog(BuildContext context, BusinessData d) async {
-    final nameCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final openCtrl = TextEditingController(text: '0');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Add Party'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Party Name')),
-            TextField(
-                controller: phoneCtrl,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Phone')),
-            TextField(
-                controller: openCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Opening Bal (₹)')),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Save')),
-        ],
-      ),
-    );
-    if (ok != true || nameCtrl.text.trim().isEmpty) return;
-    final list = List<JsonMap>.from(d.parties)
-      ..add({
-        'id': 'p_${DateTime.now().millisecondsSinceEpoch}',
-        'name': nameCtrl.text.trim(),
-        'phone': phoneCtrl.text.trim(),
-        'openingBalance': double.tryParse(openCtrl.text.trim()) ?? 0,
-      });
-    await _save(d.copyWith(parties: list));
-  }
-
-  Future<void> _addPaymentDialog(BuildContext context, BusinessData d) async {
-    if (d.parties.isEmpty) return;
-    String partyId = d.parties.first['id'].toString();
-    final amtCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Add Payment'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                value: partyId,
-                items: d.parties
-                    .map((p) => DropdownMenuItem(
-                        value: p['id'].toString(),
-                        child: Text(p['name'].toString())))
-                    .toList(),
-                onChanged: (v) => setLocal(() => partyId = v ?? partyId),
-              ),
-              TextField(
-                  controller: amtCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Amount (₹)')),
-              TextField(
-                  controller: noteCtrl,
-                  decoration: const InputDecoration(labelText: 'Note')),
-            ],
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel')),
-            FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Save')),
-          ],
-        ),
-      ),
-    );
-    final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
-    if (ok != true || amt <= 0) return;
-    final list = List<JsonMap>.from(d.payments)
-      ..insert(0, {
-        'id': 'pay_${DateTime.now().millisecondsSinceEpoch}',
-        'partyId': partyId,
-        'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
-        'amount': amt,
-        'note': noteCtrl.text.trim(),
-      });
-    await _save(d.copyWith(payments: list));
-  }
-
-  Future<void> _createInvoiceDialog(BuildContext context, BusinessData d) async {
+  Future<void> _openCreateInvoiceSheet(
+      BuildContext context, BusinessData d) async {
     if (d.parties.isEmpty || d.stock.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('પહેલાં Party અને Stock ઉમેરો')),
+        const SnackBar(content: Text('Add at least one Party and Stock item.')),
       );
       return;
     }
+
     String partyId = d.parties.first['id'].toString();
-    String itemId = d.stock.first['id'].toString();
-    final qtyCtrl = TextEditingController(text: '1');
-    final rateCtrl = TextEditingController(
-        text: ((d.stock.first['rate'] as num?) ?? 0).toString());
+    final biltyCtrl = TextEditingController();
+    final searchCtrl = TextEditingController();
+    final draftItems = <JsonMap>[];
 
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text('New Bill #SPT-${d.nextInvoiceSeq}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<String>(
-                value: partyId,
-                items: d.parties
-                    .map((p) => DropdownMenuItem(
-                        value: p['id'].toString(),
-                        child: Text(p['name'].toString())))
-                    .toList(),
-                onChanged: (v) => setLocal(() => partyId = v ?? partyId),
-              ),
-              DropdownButtonFormField<String>(
-                value: itemId,
-                items: d.stock
-                    .map((s) => DropdownMenuItem(
-                        value: s['id'].toString(),
-                        child: Text('${s['name']} (${s['qty']})')))
-                    .toList(),
-                onChanged: (v) {
-                  setLocal(() {
-                    itemId = v ?? itemId;
-                    final found = d.stock.firstWhere((e) => e['id'] == itemId,
-                        orElse: () => const {});
-                    rateCtrl.text = ((found['rate'] as num?) ?? 0).toString();
-                  });
-                },
-              ),
-              TextField(
-                  controller: qtyCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Qty')),
-              TextField(
-                  controller: rateCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Rate (₹)')),
-            ],
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel')),
-            FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Create')),
-          ],
-        ),
-      ),
-    );
-    if (ok != true) return;
-    final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
-    final rate = double.tryParse(rateCtrl.text.trim()) ?? 0;
-    if (qty <= 0 || rate <= 0) return;
-
-    final party = d.parties.firstWhere((e) => e['id'] == partyId);
-    final item = d.stock.firstWhere((e) => e['id'] == itemId);
-    final amount = qty * rate;
-    final billNo = 'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}';
-
-    final inv = <String, dynamic>{
-      'id': 'inv_${DateTime.now().millisecondsSinceEpoch}',
-      'billNo': billNo,
-      'partyId': partyId,
-      'partyName': party['name'].toString(),
-      'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
-      'items': [
-        {
+    void addItemToDraft(JsonMap stockItem) {
+      final itemId = stockItem['id'].toString();
+      final lastRate =
+          (d.partyLastRates['${partyId}_$itemId']?['rate'] as num?)?.toDouble();
+      final rate = lastRate ?? ((stockItem['rate'] as num?)?.toDouble() ?? 0);
+      final idx = draftItems.indexWhere((e) => e['itemId'] == itemId);
+      if (idx >= 0) {
+        final curQty = (draftItems[idx]['qty'] as num?)?.toInt() ?? 1;
+        final nextQty = curQty + 1;
+        draftItems[idx] = {
+          ...draftItems[idx],
+          'qty': nextQty,
+          'amount': nextQty * ((draftItems[idx]['rate'] as num?)?.toDouble() ?? rate),
+        };
+      } else {
+        draftItems.add({
           'itemId': itemId,
-          'name': item['name'].toString(),
-          'qty': qty,
+          'name': stockItem['name'].toString(),
+          'category': stockItem['category']?.toString() ?? 'Tools',
+          'qty': 1,
           'rate': rate,
-          'amount': amount,
-        }
-      ],
-      'grandTotal': amount,
-      'netPayable': amount,
-    };
+          'amount': rate,
+        });
+      }
+    }
 
-    final updatedStock = d.stock.map((s) {
-      if (s['id'] != itemId) return s;
-      final curQty = (s['qty'] as num?)?.toInt() ?? 0;
-      return {...s, 'qty': (curQty - qty).clamp(0, 999999)};
-    }).toList();
+    addItemToDraft(d.stock.first);
 
-    final updatedRates = Map<String, JsonMap>.from(d.partyLastRates);
-    updatedRates['${partyId}_$itemId'] = {'rate': rate};
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final query = searchCtrl.text.trim().toLowerCase();
+          final filteredStock = query.isEmpty
+              ? d.stock
+              : d.stock
+                  .where((s) =>
+                      (s['name']?.toString().toLowerCase() ?? '').contains(query))
+                  .toList();
 
-    await _save(
-      d.copyWith(
-        stock: updatedStock,
-        invoices: [inv, ...d.invoices],
-        partyLastRates: updatedRates,
-        nextInvoiceSeq: d.nextInvoiceSeq + 1,
+          final partyObj = d.parties.firstWhere((e) => e['id'] == partyId);
+          final prevBalance = d.partyBalance(partyId).clamp(0.0, double.infinity);
+          final currentBillTotal = draftItems.fold<double>(
+              0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
+          final netPayable = currentBillTotal + prevBalance;
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+                16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Invoice #SPT-${d.nextInvoiceSeq}',
+                          style: const TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.bold)),
+                      TextButton.icon(
+                        onPressed: () async {
+                          final previewMap = {
+                            'billNo': 'SPT-${d.nextInvoiceSeq}',
+                            'partyName': partyObj['name'],
+                            'date': DateFormat('yyyy-MM-dd')
+                                .format(DateTime.now()),
+                            'biltyNo': biltyCtrl.text.trim(),
+                            'items': draftItems,
+                            'grandTotal': currentBillTotal,
+                            'previousBalance': prevBalance,
+                            'netPayable': netPayable,
+                          };
+                          final bytes = await buildInvoicePdfBytes(previewMap);
+                          await Printing.layoutPdf(onLayout: (_) async => bytes);
+                        },
+                        icon: const Icon(Icons.print_rounded),
+                        label: const Text('Live Print Preview'),
+                      ),
+                    ],
+                  ),
+                  DropdownButtonFormField<String>(
+                    value: partyId,
+                    decoration: const InputDecoration(labelText: 'Party'),
+                    items: d.parties
+                        .map((p) => DropdownMenuItem(
+                              value: p['id'].toString(),
+                              child: Text(p['name'].toString()),
+                            ))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setLocal(() {
+                        partyId = v;
+                        for (var i = 0; i < draftItems.length; i++) {
+                          final itemId = draftItems[i]['itemId'].toString();
+                          final savedRate =
+                              (d.partyLastRates['${partyId}_$itemId']?['rate']
+                                      as num?)
+                                  ?.toDouble();
+                          if (savedRate != null) {
+                            final qty = (draftItems[i]['qty'] as num?)?.toInt() ?? 1;
+                            draftItems[i] = {
+                              ...draftItems[i],
+                              'rate': savedRate,
+                              'amount': qty * savedRate,
+                            };
+                          }
+                        }
+                      });
+                    },
+                  ),
+                  TextField(
+                    controller: biltyCtrl,
+                    decoration: const InputDecoration(labelText: 'Bilty / LR No.'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: searchCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Search Item by Name',
+                      prefixIcon: Icon(Icons.search),
+                    ),
+                    onChanged: (_) => setLocal(() {}),
+                  ),
+                  SizedBox(
+                    height: 110,
+                    child: ListView.builder(
+                      itemCount: filteredStock.length,
+                      itemBuilder: (_, i) {
+                        final s = filteredStock[i];
+                        return ListTile(
+                          dense: true,
+                          title: Text('${s['name']} (${s['category']})'),
+                          subtitle:
+                              Text('Qty: ${s['qty']} | Rate: ${fmtINR((s['rate'] as num?) ?? 0)}'),
+                          trailing: const Icon(Icons.add_circle_outline),
+                          onTap: () => setLocal(() => addItemToDraft(s)),
+                        );
+                      },
+                    ),
+                  ),
+                  const Divider(),
+                  ...draftItems.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final it = entry.value;
+                    final qty = (it['qty'] as num?)?.toInt() ?? 1;
+                    final rate = (it['rate'] as num?)?.toDouble() ?? 0;
+                    return ListTile(
+                      dense: true,
+                      title: Text('${it['name']}'),
+                      subtitle: Text('Rate: ${fmtINR(rate)} | Amount: ${fmtINR(qty * rate)}'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.remove_circle_outline),
+                            onPressed: () => setLocal(() {
+                              if (qty <= 1) {
+                                draftItems.removeAt(idx);
+                              } else {
+                                draftItems[idx] = {
+                                  ...it,
+                                  'qty': qty - 1,
+                                  'amount': (qty - 1) * rate,
+                                };
+                              }
+                            }),
+                          ),
+                          Text('$qty'),
+                          IconButton(
+                            icon: const Icon(Icons.add_circle_outline),
+                            onPressed: () => setLocal(() {
+                              draftItems[idx] = {
+                                ...it,
+                                'qty': qty + 1,
+                                'amount': (qty + 1) * rate,
+                              };
+                            }),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.edit, size: 18),
+                            onPressed: () async {
+                              final rateCtrl =
+                                  TextEditingController(text: rate.toString());
+                              final saved = await showDialog<bool>(
+                                context: ctx,
+                                builder: (_) => AlertDialog(
+                                  title: Text('Edit Rate - ${it['name']}'),
+                                  content: TextField(
+                                    controller: rateCtrl,
+                                    keyboardType: TextInputType.number,
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
+                                        child: const Text('Cancel')),
+                                    FilledButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, true),
+                                        child: const Text('Apply')),
+                                  ],
+                                ),
+                              );
+                              if (saved == true) {
+                                final newRate =
+                                    double.tryParse(rateCtrl.text.trim()) ?? rate;
+                                setLocal(() {
+                                  draftItems[idx] = {
+                                    ...it,
+                                    'rate': newRate,
+                                    'amount': qty * newRate,
+                                  };
+                                });
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 8),
+                  Text('Bill Total: ${fmtINR(currentBillTotal)}'),
+                  Text('Previous Pending: ${fmtINR(prevBalance)}'),
+                  Text('Final Net Payable: ${fmtINR(netPayable)}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, color: Colors.amber)),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: draftItems.isEmpty
+                        ? null
+                        : () async {
+                            final billNo =
+                                'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}';
+                            final inv = <String, dynamic>{
+                              'id':
+                                  'inv_${DateTime.now().millisecondsSinceEpoch}',
+                              'billNo': billNo,
+                              'biltyNo': biltyCtrl.text.trim(),
+                              'partyId': partyId,
+                              'partyName': partyObj['name'].toString(),
+                              'date': DateFormat('yyyy-MM-dd')
+                                  .format(DateTime.now()),
+                              'items': draftItems,
+                              'grandTotal': currentBillTotal,
+                              'previousBalance': prevBalance,
+                              'netPayable': netPayable,
+                            };
+
+                            final updatedStock = d.stock.map((s) {
+                              final soldItem = draftItems.firstWhere(
+                                (e) => e['itemId'] == s['id'],
+                                orElse: () => const {},
+                              );
+                              if (soldItem.isEmpty) return s;
+                              final curQty = (s['qty'] as num?)?.toInt() ?? 0;
+                              final soldQty =
+                                  (soldItem['qty'] as num?)?.toInt() ?? 0;
+                              return {
+                                ...s,
+                                'qty': (curQty - soldQty).clamp(0, 999999)
+                              };
+                            }).toList();
+
+                            final updatedRates =
+                                Map<String, JsonMap>.from(d.partyLastRates);
+                            for (final it in draftItems) {
+                              updatedRates['${partyId}_${it['itemId']}'] = {
+                                'rate': it['rate'],
+                              };
+                            }
+
+                            await _save(d.copyWith(
+                              stock: updatedStock,
+                              invoices: [inv, ...d.invoices],
+                              partyLastRates: updatedRates,
+                              nextInvoiceSeq: d.nextInvoiceSeq + 1,
+                            ));
+                            if (context.mounted) Navigator.pop(context);
+                            final bytes = await buildInvoicePdfBytes(inv);
+                            await Printing.sharePdf(
+                                bytes: bytes, filename: '$billNo.pdf');
+                          },
+                    icon: const Icon(Icons.share),
+                    label: const Text('Save & Share PDF (WhatsApp / Print)'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
 
-  void _showMidnightSummary(BuildContext context, BusinessData d) {
+  void _showClosingSheet(BuildContext context, BusinessData d) {
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
     final todaySales = d.invoices
         .where((i) => i['date'] == today)
@@ -1083,20 +1161,20 @@ class _HomeShellState extends State<HomeShell> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Daily Summary · $today',
+            Text('Daily Closing - $today',
                 style:
                     const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Text('આજનું વેચાણ: ${fmtINR(todaySales)}'),
-            Text('આજે જમા થયેલા પૈસા: ${fmtINR(todayPaid)}'),
+            Text('Sales: ${fmtINR(todaySales)}'),
+            Text('Collections: ${fmtINR(todayPaid)}'),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: () => NotificationService.instance.showTestNow(
                 todaySales: todaySales,
                 todayCollection: todayPaid,
               ),
-              icon: const Icon(Icons.notifications_active_outlined),
-              label: const Text('Test 12:00 AM Notification Now'),
+              icon: const Icon(Icons.notifications_active),
+              label: const Text('Test 12:00 AM Notification'),
             ),
             const SizedBox(height: 8),
             FilledButton.icon(
@@ -1107,20 +1185,19 @@ class _HomeShellState extends State<HomeShell> {
                     build: (_) => pw.Column(
                       crossAxisAlignment: pw.CrossAxisAlignment.start,
                       children: [
-                        pw.Text('$kFirmName — Daily Closing ($today)',
+                        pw.Text('$kFirmName - Closing Report ($today)',
                             style: pw.TextStyle(
                                 fontSize: 18, fontWeight: pw.FontWeight.bold)),
                         pw.Text('Sales: ${fmtINR(todaySales)}'),
-                        pw.Text('Collection: ${fmtINR(todayPaid)}'),
+                        pw.Text('Collections: ${fmtINR(todayPaid)}'),
                       ],
                     ),
                   ),
                 );
-                await Printing.sharePdf(
-                    bytes: await doc.save(), filename: 'closing_$today.pdf');
+                await Printing.layoutPdf(onLayout: (_) async => doc.save());
               },
-              icon: const Icon(Icons.share),
-              label: const Text('1-Click Share Closing PDF'),
+              icon: const Icon(Icons.print),
+              label: const Text('Print Closing Report'),
             ),
           ],
         ),
@@ -1136,39 +1213,87 @@ class DashboardTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final todayInvoices =
+        data.invoices.where((i) => i['date'] == today).toList();
     final mKey = data.currentMonthKey;
+    final pKey = data.prevMonthKey;
     final salesTarget = data.salesTargetForMonth(mKey);
     final colTarget = data.collectionTargetForMonth(mKey);
     final salesDone = data.monthSales(mKey);
     final colDone = data.monthCollected(mKey);
+    final prevSales = data.monthSales(pKey);
     final overdue = data.overdueInvoices21Days();
+
+    final totalStockQty = data.stock
+        .fold<int>(0, (s, item) => s + ((item['qty'] as num?)?.toInt() ?? 0));
+    final totalStockVal = data.stock.fold<double>(
+      0,
+      (s, item) =>
+          s +
+          (((item['qty'] as num?)?.toInt() ?? 0) *
+              ((item['rate'] as num?)?.toDouble() ?? 0)),
+    );
+
+    final diffPct = prevSales <= 0
+        ? 100.0
+        : (((salesDone - prevSales) / prevSales) * 100);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
       children: [
         if (overdue.isNotEmpty)
-          PulseGlowBadge(
-            child: HeavyMotionCard(
-              index: 0,
-              glowColor: Colors.redAccent,
-              child: Card(
-                color: const Color(0xFF3B1518),
-                child: ListTile(
-                  leading: const Icon(Icons.notifications_active,
-                      color: Colors.amber),
-                  title:
-                      Text('21-Day Reminder: ${overdue.length} બિલની ઉઘરાણી બાકી'),
-                  subtitle: Text(overdue
-                      .take(2)
-                      .map((e) => '${e['partyName']} (${e['billNo']})')
-                      .join(', ')),
-                ),
+          SmoothReveal(
+            index: 0,
+            child: Card(
+              color: const Color(0xFF3B1518),
+              child: ListTile(
+                leading:
+                    const Icon(Icons.warning_amber_rounded, color: Colors.amber),
+                title: Text('${overdue.length} Invoice(s) Overdue 21+ Days'),
+                subtitle: Text(overdue
+                    .take(2)
+                    .map((e) => '${e['partyName']} (${e['billNo']})')
+                    .join(', ')),
               ),
             ),
           ),
-        HeavyMotionCard(
+        SmoothReveal(
           index: 1,
-          glowColor: Colors.amber,
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Stock Snapshot',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 16)),
+                      Text('Units: $totalStockQty'),
+                      Text('Valuation: ${fmtINR(totalStockVal)}',
+                          style: const TextStyle(color: Colors.amber)),
+                    ],
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const Text('Today Bills',
+                          style: TextStyle(color: Colors.grey)),
+                      Text('${todayInvoices.length}',
+                          style: const TextStyle(
+                              fontSize: 24, fontWeight: FontWeight.w800)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        SmoothReveal(
+          index: 2,
           child: Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -1178,7 +1303,7 @@ class DashboardTab extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Targets · $mKey',
+                      Text('Targets ($mKey)',
                           style: const TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 16)),
                       TextButton.icon(
@@ -1189,43 +1314,80 @@ class DashboardTab extends StatelessWidget {
                       ),
                     ],
                   ),
-                  AnimatedTargetBar(
-                    label: 'Sales',
-                    done: salesDone,
-                    target: salesTarget,
-                    color: Colors.amber,
+                  Text(
+                      'Sales Remaining: ${fmtINR((salesTarget - salesDone).clamp(0, double.infinity))} / ${fmtINR(salesTarget)}'),
+                  LinearProgressIndicator(
+                      value: salesTarget == 0
+                          ? 0
+                          : (salesDone / salesTarget).clamp(0, 1)),
+                  const SizedBox(height: 10),
+                  Text(
+                      'Collection Remaining: ${fmtINR((colTarget - colDone).clamp(0, double.infinity))} / ${fmtINR(colTarget)}'),
+                  LinearProgressIndicator(
+                      value: colTarget == 0
+                          ? 0
+                          : (colDone / colTarget).clamp(0, 1)),
+                ],
+              ),
+            ),
+          ),
+        ),
+        SmoothReveal(
+          index: 3,
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Month-over-Month Sales',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 16)),
+                      Text(
+                        '${diffPct >= 0 ? '+' : ''}${diffPct.toStringAsFixed(1)}%',
+                        style: TextStyle(
+                          color: diffPct >= 0
+                              ? Colors.greenAccent
+                              : Colors.redAccent,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  AnimatedTargetBar(
-                    label: 'Collection',
-                    done: colDone,
-                    target: colTarget,
-                    color: Colors.lightBlueAccent,
-                  ),
+                  const SizedBox(height: 10),
+                  _BarRow(
+                      label: pKey,
+                      value: prevSales,
+                      max: math.max(prevSales, salesDone),
+                      color: Colors.blueGrey),
+                  const SizedBox(height: 8),
+                  _BarRow(
+                      label: mKey,
+                      value: salesDone,
+                      max: math.max(prevSales, salesDone),
+                      color: Colors.amber),
                 ],
               ),
             ),
           ),
         ),
         const SizedBox(height: 12),
-        const Text('Recent Invoices (1-Tap Open)',
+        const Text('Recent Invoices (Tap for Print / PDF)',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        ...data.invoices.take(15).toList().asMap().entries.map(
-              (entry) => HeavyMotionCard(
-                index: entry.key + 2,
-                child: Card(
-                  child: ListTile(
-                    title: Text(
-                        '${entry.value['billNo']} — ${entry.value['partyName']}'),
-                    subtitle: Text(
-                        '${entry.value['date']} · ${fmtINR((entry.value['grandTotal'] as num?) ?? 0)}'),
-                    trailing:
-                        const Icon(Icons.picture_as_pdf, color: Colors.amber),
-                    onTap: () async {
-                      final bytes = await buildInvoicePdfBytes(entry.value);
-                      await Printing.layoutPdf(onLayout: (_) async => bytes);
-                    },
-                  ),
+        ...data.invoices.take(20).map(
+              (inv) => Card(
+                child: ListTile(
+                  title: Text('${inv['billNo']} - ${inv['partyName']}'),
+                  subtitle: Text(
+                      '${inv['date']} | LR: ${inv['biltyNo'] ?? '-'} | ${fmtINR((inv['grandTotal'] as num?) ?? 0)}'),
+                  trailing: const Icon(Icons.print_rounded, color: Colors.amber),
+                  onTap: () async {
+                    final bytes = await buildInvoicePdfBytes(inv);
+                    await Printing.layoutPdf(onLayout: (_) async => bytes);
+                  },
                 ),
               ),
             ),
@@ -1247,12 +1409,12 @@ class DashboardTab extends StatelessWidget {
             TextField(
                 controller: sCtrl,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Sales Target (₹)')),
+                decoration: const InputDecoration(labelText: 'Sales Target')),
             TextField(
                 controller: cCtrl,
                 keyboardType: TextInputType.number,
                 decoration:
-                    const InputDecoration(labelText: 'Collection Target (₹)')),
+                    const InputDecoration(labelText: 'Collection Target')),
           ],
         ),
         actions: [
@@ -1275,6 +1437,42 @@ class DashboardTab extends StatelessWidget {
   }
 }
 
+class _BarRow extends StatelessWidget {
+  final String label;
+  final double value;
+  final double max;
+  final Color color;
+  const _BarRow(
+      {required this.label,
+      required this.value,
+      required this.max,
+      required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = max <= 0 ? 0.0 : (value / max).clamp(0.0, 1.0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [Text(label), Text(fmtINR(value))],
+        ),
+        const SizedBox(height: 4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: LinearProgressIndicator(
+            value: ratio,
+            minHeight: 12,
+            color: color,
+            backgroundColor: const Color(0xFF1F2937),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class StockTab extends StatefulWidget {
   final BusinessData data;
   final Future<void> Function(BusinessData) onSave;
@@ -1285,7 +1483,8 @@ class StockTab extends StatefulWidget {
 }
 
 class _StockTabState extends State<StockTab> {
-  String _mode = 'all';
+  String _category = 'All';
+  String _velocity = 'all';
 
   @override
   Widget build(BuildContext context) {
@@ -1301,10 +1500,12 @@ class _StockTabState extends State<StockTab> {
       }
     }
 
-    final items = widget.data.stock.where((s) {
+    final filtered = widget.data.stock.where((s) {
+      final cat = s['category']?.toString() ?? 'Tools';
+      if (_category != 'All' && cat != _category) return false;
       final sold = soldMap[s['id']?.toString() ?? ''] ?? 0;
-      if (_mode == 'fast') return sold >= 5;
-      if (_mode == 'dead') return sold == 0;
+      if (_velocity == 'fast') return sold >= 5;
+      if (_velocity == 'slow') return sold == 0;
       return true;
     }).toList();
 
@@ -1315,27 +1516,33 @@ class _StockTabState extends State<StockTab> {
           child: Row(
             children: [
               Expanded(
-                child: SegmentedButton<String>(
-                  selected: {_mode},
-                  onSelectionChanged: (v) => setState(() => _mode = v.first),
-                  segments: const [
-                    ButtonSegment(value: 'all', label: Text('All')),
-                    ButtonSegment(value: 'fast', label: Text('Fast')),
-                    ButtonSegment(value: 'dead', label: Text('Dead')),
-                  ],
+                child: DropdownButtonFormField<String>(
+                  value: _category,
+                  decoration: const InputDecoration(labelText: 'Category'),
+                  items: ['All', ...kFixedCategories]
+                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                      .toList(),
+                  onChanged: (v) => setState(() => _category = v ?? 'All'),
                 ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                icon: const Icon(Icons.picture_as_pdf),
+                tooltip: 'Export Stock PDF',
+                onPressed: () async {
+                  final bytes = await buildStockPdfBytes(filtered, _category);
+                  await Printing.sharePdf(
+                      bytes: bytes, filename: 'stock_${_category}.pdf');
+                },
               ),
               const SizedBox(width: 6),
               IconButton.filledTonal(
-                icon: const Icon(Icons.picture_as_pdf),
-                tooltip: 'Download/Share Stock PDF',
-                onPressed: items.isEmpty
-                    ? null
-                    : () async {
-                        final bytes = await buildStockPdfBytes(items);
-                        await Printing.sharePdf(
-                            bytes: bytes, filename: 'stock_report.pdf');
-                      },
+                icon: const Icon(Icons.print),
+                tooltip: 'Print Stock',
+                onPressed: () async {
+                  final bytes = await buildStockPdfBytes(filtered, _category);
+                  await Printing.layoutPdf(onLayout: (_) async => bytes);
+                },
               ),
               const SizedBox(width: 6),
               IconButton.filledTonal(
@@ -1346,22 +1553,35 @@ class _StockTabState extends State<StockTab> {
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          child: SegmentedButton<String>(
+            selected: {_velocity},
+            onSelectionChanged: (v) => setState(() => _velocity = v.first),
+            segments: const [
+              ButtonSegment(value: 'all', label: Text('All')),
+              ButtonSegment(value: 'fast', label: Text('30d Fast')),
+              ButtonSegment(value: 'slow', label: Text('30d Zero')),
+            ],
+          ),
+        ),
         Expanded(
           child: ListView.builder(
             padding: const EdgeInsets.only(bottom: 96),
-            itemCount: items.length,
+            itemCount: filtered.length,
             itemBuilder: (_, i) {
-              final s = items[i];
+              final s = filtered[i];
+              final qty = (s['qty'] as num?)?.toInt() ?? 0;
+              final isLow = qty <= 5;
               final sold = soldMap[s['id']?.toString() ?? ''] ?? 0;
-              return HeavyMotionCard(
-                index: i,
-                child: Card(
-                  child: ListTile(
-                    title: Text('${s['name']} (${s['sku'] ?? ''})'),
-                    subtitle: Text('Stock: ${s['qty']} · 30d Sold: $sold'),
-                    trailing: Text(fmtINR((s['rate'] as num?) ?? 0)),
-                    onTap: () => _editStockDialog(context, s),
-                  ),
+              return Card(
+                color: isLow ? const Color(0xFF451216) : null,
+                child: ListTile(
+                  title: Text('${s['name']}'),
+                  subtitle: Text(
+                      '${s['category']} | Qty: $qty | 30d Sold: $sold'),
+                  trailing: Text(fmtINR((s['rate'] as num?) ?? 0)),
+                  onTap: () => _editStockDialog(context, s),
                 ),
               );
             },
@@ -1374,8 +1594,9 @@ class _StockTabState extends State<StockTab> {
   Future<void> _editStockDialog(BuildContext context, JsonMap? existing) async {
     final nameCtrl =
         TextEditingController(text: existing?['name']?.toString() ?? '');
-    final skuCtrl =
-        TextEditingController(text: existing?['sku']?.toString() ?? '');
+    String cat = kFixedCategories.contains(existing?['category'])
+        ? existing!['category'].toString()
+        : 'Tools';
     final qtyCtrl =
         TextEditingController(text: (existing?['qty'] ?? 0).toString());
     final rateCtrl =
@@ -1383,35 +1604,42 @@ class _StockTabState extends State<StockTab> {
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: Text(existing == null ? 'Add Stock Item' : 'Edit Stock Item'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Item Name')),
-            TextField(
-                controller: skuCtrl,
-                decoration: const InputDecoration(labelText: 'SKU / Model')),
-            TextField(
-                controller: qtyCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Qty')),
-            TextField(
-                controller: rateCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Rate (₹)')),
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(existing == null ? 'Add Stock Item' : 'Edit Stock Item'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Item Name')),
+              DropdownButtonFormField<String>(
+                value: cat,
+                decoration: const InputDecoration(labelText: 'Category'),
+                items: kFixedCategories
+                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                    .toList(),
+                onChanged: (v) => setLocal(() => cat = v ?? cat),
+              ),
+              TextField(
+                  controller: qtyCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Qty')),
+              TextField(
+                  controller: rateCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Rate')),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel')),
+            FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Save')),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Save')),
-        ],
       ),
     );
     if (ok != true || nameCtrl.text.trim().isEmpty) return;
@@ -1419,7 +1647,7 @@ class _StockTabState extends State<StockTab> {
     final nextItem = <String, dynamic>{
       'id': existing?['id'] ?? 'item_${DateTime.now().millisecondsSinceEpoch}',
       'name': nameCtrl.text.trim(),
-      'sku': skuCtrl.text.trim(),
+      'category': cat,
       'qty': int.tryParse(qtyCtrl.text.trim()) ?? 0,
       'rate': double.tryParse(rateCtrl.text.trim()) ?? 0,
     };
@@ -1435,63 +1663,176 @@ class _StockTabState extends State<StockTab> {
   }
 }
 
-class FoldersTab extends StatelessWidget {
+class FoldersTab extends StatefulWidget {
   final BusinessData data;
   final Future<void> Function(BusinessData) onSave;
   const FoldersTab({super.key, required this.data, required this.onSave});
 
   @override
+  State<FoldersTab> createState() => _FoldersTabState();
+}
+
+class _FoldersTabState extends State<FoldersTab> {
+  String _query = '';
+
+  @override
   Widget build(BuildContext context) {
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
-      itemCount: data.parties.length,
-      itemBuilder: (_, i) {
-        final p = data.parties[i];
-        final id = p['id'].toString();
-        final bills =
-            data.invoices.where((inv) => inv['partyId'] == id).toList();
-        final pays =
-            data.payments.where((pay) => pay['partyId'] == id).toList();
-        final bal = data.partyBalance(id);
-        return HeavyMotionCard(
-          index: i,
-          child: Card(
-            child: ListTile(
-              leading: const Icon(Icons.folder_rounded, color: Colors.amber),
-              title: Text(p['name'].toString()),
-              subtitle: Text('${bills.length} Bills · Bal: ${fmtINR(bal)}'),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.receipt_long_rounded,
-                        color: Colors.lightBlueAccent),
-                    tooltip: 'Share Full Ledger PDF',
-                    onPressed: () async {
-                      final bytes =
-                          await buildPartyLedgerPdfBytes(p, bills, pays, bal);
-                      await Printing.sharePdf(
-                          bytes: bytes, filename: '${p['name']}_ledger.pdf');
-                    },
+    final q = _query.trim().toLowerCase();
+    final parties = widget.data.parties.where((p) {
+      final name = p['name']?.toString().toLowerCase() ?? '';
+      final matchParty = q.isEmpty || name.contains(q);
+      final matchBilty = q.isNotEmpty &&
+          widget.data.invoices.any((inv) =>
+              inv['partyId'] == p['id'] &&
+              (inv['biltyNo']?.toString().toLowerCase() ?? '').contains(q));
+      return matchParty || matchBilty;
+    }).toList();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  decoration: const InputDecoration(
+                    labelText: 'Search Party Folder or Bilty / LR No.',
+                    prefixIcon: Icon(Icons.search),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.share),
-                    tooltip: 'Share Latest Invoice PDF',
-                    onPressed: bills.isEmpty
-                        ? null
-                        : () async {
-                            final bytes = await buildInvoicePdfBytes(bills.first);
-                            await Printing.sharePdf(
-                                bytes: bytes,
-                                filename: '${bills.first['billNo']}.pdf');
-                          },
-                  ),
-                ],
+                  onChanged: (v) => setState(() => _query = v),
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              IconButton.filledTonal(
+                icon: const Icon(Icons.person_add),
+                tooltip: 'Add Party',
+                onPressed: () => _addPartyDialog(context),
+              ),
+            ],
           ),
-        );
-      },
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
+            itemCount: parties.length,
+            itemBuilder: (_, i) {
+              final p = parties[i];
+              final id = p['id'].toString();
+              final bills = widget.data.invoices
+                  .where((inv) => inv['partyId'] == id)
+                  .toList();
+              final pays = widget.data.payments
+                  .where((pay) => pay['partyId'] == id)
+                  .toList();
+              final bal = widget.data.partyBalance(id);
+
+              return Card(
+                child: ListTile(
+                  leading:
+                      const Icon(Icons.folder_rounded, color: Colors.amber),
+                  title: Text(p['name'].toString()),
+                  subtitle:
+                      Text('${bills.length} Bills | Balance: ${fmtINR(bal)}'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.receipt_long,
+                            color: Colors.lightBlueAccent),
+                        tooltip: 'Share Ledger PDF',
+                        onPressed: () async {
+                          final bytes = await buildPartyLedgerPdfBytes(
+                              p, bills, pays, bal);
+                          await Printing.sharePdf(
+                              bytes: bytes, filename: '${p['name']}_ledger.pdf');
+                        },
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline,
+                            color: Colors.redAccent),
+                        tooltip: 'Delete Party',
+                        onPressed: () async {
+                          final confirm = await showDialog<bool>(
+                            context: context,
+                            builder: (_) => AlertDialog(
+                              title: Text('Delete ${p['name']}?'),
+                              content: const Text(
+                                  'Remove this party folder from the list.'),
+                              actions: [
+                                TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, false),
+                                    child: const Text('Cancel')),
+                                FilledButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, true),
+                                    child: const Text('Delete')),
+                              ],
+                            ),
+                          );
+                          if (confirm != true) return;
+                          final next = widget.data.parties
+                              .where((e) => e['id'] != id)
+                              .toList();
+                          await widget.onSave(
+                              widget.data.copyWith(parties: next));
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
+  }
+
+  Future<void> _addPartyDialog(BuildContext context) async {
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final openCtrl = TextEditingController(text: '0');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Add Party'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Party Name')),
+            TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(labelText: 'Phone')),
+            TextField(
+                controller: openCtrl,
+                keyboardType: TextInputType.number,
+                decoration:
+                    const InputDecoration(labelText: 'Opening Balance')),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok != true || nameCtrl.text.trim().isEmpty) return;
+    final list = List<JsonMap>.from(widget.data.parties)
+      ..add({
+        'id': 'p_${DateTime.now().millisecondsSinceEpoch}',
+        'name': nameCtrl.text.trim(),
+        'phone': phoneCtrl.text.trim(),
+        'openingBalance': double.tryParse(openCtrl.text.trim()) ?? 0,
+      });
+    await widget.onSave(widget.data.copyWith(parties: list));
   }
 }
