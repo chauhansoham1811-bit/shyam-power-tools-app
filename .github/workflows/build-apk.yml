@@ -32,14 +32,23 @@ jobs:
 
       - name: Force Android minSdk to 23
         run: |
-          if [ -f "android/app/build.gradle.kts" ]; then
-            sed -i -E 's/minSdk[[:space:]]*=[[:space:]]*[0-9]+/minSdk = 23/g; s/minSdkVersion[[:space:]]*=[[:space:]]*[0-9]+/minSdkVersion = 23/g' android/app/build.gradle.kts
-            grep -n "minSdk" android/app/build.gradle.kts || true
-          fi
-          if [ -f "android/app/build.gradle" ]; then
-            sed -i -E 's/minSdkVersion[[:space:]]+[0-9]+/minSdkVersion 23/g; s/minSdkVersion[[:space:]]*=[[:space:]]*[0-9]+/minSdkVersion = 23/g' android/app/build.gradle
-            grep -n "minSdk" android/app/build.gradle || true
-          fi
+          python3 - << 'PY'
+          from pathlib import Path
+          import re
+
+          for path_str in ["android/app/build.gradle.kts", "android/app/build.gradle"]:
+              p = Path(path_str)
+              if not p.exists():
+                  continue
+              txt = p.read_text(encoding="utf-8")
+              txt = re.sub(r'minSdk\s*=\s*[^\s\n]+', 'minSdk = 23', txt)
+              txt = re.sub(r'minSdkVersion\s*=?\s*[^\s\n]+', 'minSdkVersion = 23', txt)
+              if path_str.endswith('.gradle') and not path_str.endswith('.kts'):
+                  txt = txt.replace('minSdkVersion = 23', 'minSdkVersion 23')
+              p.write_text(txt, encoding="utf-8")
+              print("Updated:", path_str)
+          PY
+          grep -rn "minSdk" android/app/ || true
 
       - name: Add notification & alarm permissions
         run: |
