@@ -188,7 +188,7 @@ class _ShyamPowerToolsAppState extends State<ShyamPowerToolsApp> {
           secondary: const Color(0xFF0284C7),
         ),
         scaffoldBackgroundColor: const Color(0xFFF4F6FA),
-        cardTheme: CardThemeData(
+        cardTheme: CardTheme(
           elevation: 0,
           color: Colors.white,
           shape: RoundedRectangleBorder(
@@ -207,7 +207,7 @@ class _ShyamPowerToolsAppState extends State<ShyamPowerToolsApp> {
           secondary: const Color(0xFF38BDF8),
         ),
         scaffoldBackgroundColor: const Color(0xFF070B12),
-        cardTheme: CardThemeData(
+        cardTheme: CardTheme(
           elevation: 0,
           color: const Color(0xFF111827),
           shape: RoundedRectangleBorder(
@@ -221,7 +221,6 @@ class _ShyamPowerToolsAppState extends State<ShyamPowerToolsApp> {
   }
 }
 
-/// 3D perspective entrance + subtle tilt card
 class Tilt3DCard extends StatefulWidget {
   final Widget child;
   final int index;
@@ -1125,8 +1124,8 @@ class _HomeShellState extends State<HomeShell> {
                         return ListTile(
                           dense: true,
                           title: Text('${s['name']} (${s['category']})'),
-                          subtitle:
-                              Text('Stock: ${s['qty']} | Party Rate: ${fmtINR(lastR)}'),
+                          subtitle: Text(
+                              'Stock: ${s['qty']} | Party Rate: ${fmtINR(lastR)}'),
                           trailing: const Icon(Icons.add_circle_outline),
                           onTap: () => setLocal(() => addDraft(s)),
                         );
