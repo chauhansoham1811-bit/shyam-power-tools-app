@@ -33,12 +33,27 @@ jobs:
       - name: Force Android minSdk to 23
         run: |
           if [ -f "android/app/build.gradle.kts" ]; then
-            sed -i -E 's/minSdk[[:space:]]*=[[:space:]]*(flutter\.minSdkVersion|[0-9]+)/minSdk = 23/g; s/minSdkVersion\((flutter\.minSdkVersion|[0-9]+)\)/minSdkVersion(23)/g' android/app/build.gradle.kts
+            sed -i -E 's/minSdk[[:space:]]*=[[:space:]]*[0-9]+/minSdk = 23/g; s/minSdkVersion[[:space:]]*=[[:space:]]*[0-9]+/minSdkVersion = 23/g' android/app/build.gradle.kts
             grep -n "minSdk" android/app/build.gradle.kts || true
           fi
           if [ -f "android/app/build.gradle" ]; then
-            sed -i -E 's/minSdkVersion[[:space:]]+(flutter\.minSdkVersion|[0-9]+)/minSdkVersion 23/g; s/minSdk[[:space:]]*=[[:space:]]*(flutter\.minSdkVersion|[0-9]+)/minSdk = 23/g' android/app/build.gradle
+            sed -i -E 's/minSdkVersion[[:space:]]+[0-9]+/minSdkVersion 23/g; s/minSdkVersion[[:space:]]*=[[:space:]]*[0-9]+/minSdkVersion = 23/g' android/app/build.gradle
             grep -n "minSdk" android/app/build.gradle || true
+          fi
+
+      - name: Add notification & alarm permissions
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            for perm in \
+              "android.permission.POST_NOTIFICATIONS" \
+              "android.permission.RECEIVE_BOOT_COMPLETED" \
+              "android.permission.SCHEDULE_EXACT_ALARM" \
+              "android.permission.USE_EXACT_ALARM"; do
+              if ! grep -q "$perm" "$MANIFEST"; then
+                sed -i "s|<application|<uses-permission android:name=\"$perm\"/>\n    <application|" "$MANIFEST"
+              fi
+            done
           fi
 
       - name: Get dependencies
