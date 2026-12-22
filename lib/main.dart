@@ -19,12 +19,14 @@ const String kFirmAddress = 'Katargam, Surat - 395004';
 const String kFirmPhones = '93289 40531 | 94262 32123';
 const String kDocPath = 'businesses/shyam_power_tools';
 
-// Fixed, immutable categories (Requirement 5)
+// Fixed categories (never editable or removable)
 const List<String> kFixedCategories = [
   'Tools',
   'Spare Parts',
   'Accessories',
 ];
+
+const int kLowStockThreshold = 2;
 
 const FirebaseOptions kFirebaseOptions = FirebaseOptions(
   apiKey: 'AIzaSyCSRenCCPKmD8yjRyDSTxqPHvmrEYAi-mM',
@@ -53,7 +55,7 @@ class NotificationService {
 
   static const int _midnightId = 1200;
   static const int _overdueId = 2100;
-  static const String _channelId = 'spt_daily_closing';
+  static const String _channelId = 'spt_alerts';
   static const String _channelName = 'Shyam Power Tools Alerts';
 
   Future<void> init() async {
@@ -154,15 +156,47 @@ void main() async {
   runApp(const ShyamPowerToolsApp());
 }
 
-class ShyamPowerToolsApp extends StatelessWidget {
+class ShyamPowerToolsApp extends StatefulWidget {
   const ShyamPowerToolsApp({super.key});
+
+  @override
+  State<ShyamPowerToolsApp> createState() => _ShyamPowerToolsAppState();
+}
+
+class _ShyamPowerToolsAppState extends State<ShyamPowerToolsApp> {
+  ThemeMode _mode = ThemeMode.dark;
+
+  void _toggleTheme() {
+    setState(() {
+      _mode = _mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: kFirmName,
       debugShowCheckedModeBanner: false,
-      themeMode: ThemeMode.dark,
+      themeMode: _mode,
+      theme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.light,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFFB45309),
+          brightness: Brightness.light,
+          primary: const Color(0xFFB45309),
+          secondary: const Color(0xFF0284C7),
+        ),
+        scaffoldBackgroundColor: const Color(0xFFF4F6FA),
+        cardTheme: CardThemeData(
+          elevation: 0,
+          color: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: Color(0xFFE2E8F0)),
+          ),
+        ),
+      ),
       darkTheme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
@@ -173,7 +207,7 @@ class ShyamPowerToolsApp extends StatelessWidget {
           secondary: const Color(0xFF38BDF8),
         ),
         scaffoldBackgroundColor: const Color(0xFF070B12),
-        cardTheme: CardTheme(
+        cardTheme: CardThemeData(
           elevation: 0,
           color: const Color(0xFF111827),
           shape: RoundedRectangleBorder(
@@ -182,13 +216,70 @@ class ShyamPowerToolsApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const SplashGate(),
+      home: SplashGate(onToggleTheme: _toggleTheme, themeMode: _mode),
+    );
+  }
+}
+
+/// 3D perspective entrance + subtle tilt card
+class Tilt3DCard extends StatefulWidget {
+  final Widget child;
+  final int index;
+  const Tilt3DCard({super.key, required this.child, this.index = 0});
+
+  @override
+  State<Tilt3DCard> createState() => _Tilt3DCardState();
+}
+
+class _Tilt3DCardState extends State<Tilt3DCard> {
+  double _rx = 0;
+  double _ry = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: (420 + widget.index * 45).clamp(420, 900)),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) {
+        final matrix = Matrix4.identity()
+          ..setEntry(3, 2, 0.0014)
+          ..rotateX(_rx + (1 - t) * 0.14)
+          ..rotateY(_ry);
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, (1 - t) * 20),
+            child: Transform(
+              alignment: Alignment.center,
+              transform: matrix,
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: GestureDetector(
+        onPanUpdate: (d) {
+          setState(() {
+            _ry = (_ry + d.delta.dx * 0.006).clamp(-0.18, 0.18);
+            _rx = (_rx - d.delta.dy * 0.006).clamp(-0.18, 0.18);
+          });
+        },
+        onPanEnd: (_) => setState(() {
+          _rx = 0;
+          _ry = 0;
+        }),
+        child: widget.child,
+      ),
     );
   }
 }
 
 class SplashGate extends StatefulWidget {
-  const SplashGate({super.key});
+  final VoidCallback onToggleTheme;
+  final ThemeMode themeMode;
+  const SplashGate(
+      {super.key, required this.onToggleTheme, required this.themeMode});
 
   @override
   State<SplashGate> createState() => _SplashGateState();
@@ -219,47 +310,61 @@ class _SplashGateState extends State<SplashGate>
 
   @override
   Widget build(BuildContext context) {
-    if (_done) return const AuthGate();
+    if (_done) {
+      return AuthGate(
+        onToggleTheme: widget.onToggleTheme,
+        themeMode: widget.themeMode,
+      );
+    }
     return Scaffold(
       body: Center(
-        child: ScaleTransition(
-          scale: CurvedAnimation(parent: _ctrl, curve: Curves.elasticOut),
-          child: FadeTransition(
-            opacity: _ctrl,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 96,
-                  height: 96,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(28),
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFFF59E0B), Color(0xFFB45309)],
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.amber.withOpacity(0.45),
-                        blurRadius: 32,
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (_, __) {
+            final t = Curves.easeOutBack.transform(_ctrl.value);
+            final mat = Matrix4.identity()
+              ..setEntry(3, 2, 0.0015)
+              ..rotateY((1 - _ctrl.value) * 1.2);
+            return Opacity(
+              opacity: _ctrl.value,
+              child: Transform.scale(
+                scale: 0.75 + 0.25 * t,
+                child: Transform(
+                  alignment: Alignment.center,
+                  transform: mat,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 100,
+                        height: 100,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(30),
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFFF59E0B), Color(0xFFB45309)],
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.amber.withOpacity(0.45),
+                              blurRadius: 34,
+                            ),
+                          ],
+                        ),
+                        child: const Icon(Icons.handyman_rounded,
+                            size: 54, color: Colors.black),
                       ),
+                      const SizedBox(height: 18),
+                      const Text(kFirmName,
+                          style: TextStyle(
+                              fontSize: 24, fontWeight: FontWeight.w800)),
+                      const Text('Industrial Ledger & Billing',
+                          style: TextStyle(color: Colors.amber)),
                     ],
                   ),
-                  child: const Icon(Icons.handyman_rounded,
-                      size: 52, color: Colors.black),
                 ),
-                const SizedBox(height: 18),
-                const Text(
-                  kFirmName,
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Industrial Ledger & Billing',
-                  style: TextStyle(color: Colors.amber, letterSpacing: 1.1),
-                ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -267,7 +372,10 @@ class _SplashGateState extends State<SplashGate>
 }
 
 class AuthGate extends StatelessWidget {
-  const AuthGate({super.key});
+  final VoidCallback onToggleTheme;
+  final ThemeMode themeMode;
+  const AuthGate(
+      {super.key, required this.onToggleTheme, required this.themeMode});
 
   @override
   Widget build(BuildContext context) {
@@ -279,7 +387,10 @@ class AuthGate extends StatelessWidget {
               body: Center(child: CircularProgressIndicator()));
         }
         if (snap.data == null) return const LoginScreen();
-        return const HomeShell();
+        return HomeShell(
+          onToggleTheme: onToggleTheme,
+          themeMode: themeMode,
+        );
       },
     );
   }
@@ -321,62 +432,42 @@ class _LoginScreenState extends State<LoginScreen> {
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(kFirmName,
-                      style:
-                          TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                  const Text('Secure Vault Sign-In',
-                      style: TextStyle(color: Colors.amber)),
-                  const SizedBox(height: 16),
-                  if (_error != null)
-                    Text(_error!,
-                        style: const TextStyle(color: Colors.redAccent)),
-                  TextField(
-                      controller: _emailCtrl,
-                      decoration: const InputDecoration(labelText: 'Email')),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _passCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Password'),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: _loading ? null : _signIn,
-                    child: Text(_loading ? 'Verifying...' : 'Unlock Vault'),
-                  ),
-                ],
+          child: Tilt3DCard(
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(kFirmName,
+                        style: TextStyle(
+                            fontSize: 22, fontWeight: FontWeight.bold)),
+                    const Text('Secure Vault Sign-In',
+                        style: TextStyle(color: Colors.amber)),
+                    const SizedBox(height: 16),
+                    if (_error != null)
+                      Text(_error!,
+                          style: const TextStyle(color: Colors.redAccent)),
+                    TextField(
+                        controller: _emailCtrl,
+                        decoration: const InputDecoration(labelText: 'Email')),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _passCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: 'Password'),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: _loading ? null : _signIn,
+                      child: Text(_loading ? 'Verifying...' : 'Unlock Vault'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class SmoothReveal extends StatelessWidget {
-  final Widget child;
-  final int index;
-  const SmoothReveal({super.key, required this.child, this.index = 0});
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: (420 + index * 55).clamp(420, 950)),
-      curve: Curves.easeOutCubic,
-      builder: (context, t, _) => Opacity(
-        opacity: t,
-        child: Transform.translate(
-          offset: Offset(0, (1 - t) * 18),
-          child: child,
         ),
       ),
     );
@@ -425,8 +516,10 @@ class BusinessData {
 
     final rawStock = castList(map['stock']).map((s) {
       final cat = s['category']?.toString() ?? '';
-      final normalized = kFixedCategories.contains(cat) ? cat : 'Tools';
-      return {...s, 'category': normalized};
+      return {
+        ...s,
+        'category': kFixedCategories.contains(cat) ? cat : 'Tools',
+      };
     }).toList();
 
     return BusinessData(
@@ -467,8 +560,7 @@ class BusinessData {
 
   String get prevMonthKey {
     final now = DateTime.now();
-    final prev = DateTime(now.year, now.month - 1, 1);
-    return DateFormat('yyyy-MM').format(prev);
+    return DateFormat('yyyy-MM').format(DateTime(now.year, now.month - 1, 1));
   }
 
   double salesTargetForMonth(String key) =>
@@ -531,7 +623,8 @@ Future<Uint8List> buildInvoicePdfBytes(JsonMap inv) async {
   final items = (inv['items'] as List?) ?? const [];
   final prevDue = (inv['previousBalance'] as num?)?.toDouble() ?? 0;
   final billTotal = (inv['grandTotal'] as num?)?.toDouble() ?? 0;
-  final netPayable = (inv['netPayable'] as num?)?.toDouble() ?? (billTotal + prevDue);
+  final netPayable =
+      (inv['netPayable'] as num?)?.toDouble() ?? (billTotal + prevDue);
 
   doc.addPage(
     pw.Page(
@@ -582,7 +675,7 @@ Future<Uint8List> buildInvoicePdfBytes(JsonMap inv) async {
               crossAxisAlignment: pw.CrossAxisAlignment.end,
               children: [
                 pw.Text('Current Bill: ${fmtINR(billTotal)}'),
-                pw.Text('Previous Pending Balance: ${fmtINR(prevDue)}'),
+                pw.Text('Previous Pending: ${fmtINR(prevDue)}'),
                 pw.Text('Final Net Payable: ${fmtINR(netPayable)}',
                     style: pw.TextStyle(
                         fontSize: 14, fontWeight: pw.FontWeight.bold)),
@@ -684,7 +777,10 @@ Future<Uint8List> buildPartyLedgerPdfBytes(
 }
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key});
+  final VoidCallback onToggleTheme;
+  final ThemeMode themeMode;
+  const HomeShell(
+      {super.key, required this.onToggleTheme, required this.themeMode});
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -776,6 +872,7 @@ class _HomeShellState extends State<HomeShell> {
           DashboardTab(data: data, onSave: _save),
           StockTab(data: data, onSave: _save),
           FoldersTab(data: data, onSave: _save),
+          PaymentsTab(data: data, onSave: _save),
         ];
 
         return Scaffold(
@@ -783,9 +880,21 @@ class _HomeShellState extends State<HomeShell> {
             title: const Text(kFirmName),
             actions: [
               IconButton(
+                icon: Icon(widget.themeMode == ThemeMode.dark
+                    ? Icons.light_mode_rounded
+                    : Icons.dark_mode_rounded),
+                tooltip: 'Toggle Theme',
+                onPressed: widget.onToggleTheme,
+              ),
+              IconButton(
                 icon: const Icon(Icons.nights_stay_rounded),
                 tooltip: 'Closing Summary',
                 onPressed: () => _showClosingSheet(context, data),
+              ),
+              IconButton(
+                icon: const Icon(Icons.settings_backup_restore_rounded),
+                tooltip: 'Reset Invoice Number',
+                onPressed: () => _resetInvoiceSeqDialog(context, data),
               ),
               IconButton(
                 icon: const Icon(Icons.logout_rounded),
@@ -795,14 +904,13 @@ class _HomeShellState extends State<HomeShell> {
             ],
           ),
           body: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 340),
+            duration: const Duration(milliseconds: 360),
             switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
             transitionBuilder: (child, anim) => FadeTransition(
               opacity: anim,
               child: SlideTransition(
                 position: Tween<Offset>(
-                  begin: const Offset(0.05, 0),
+                  begin: const Offset(0.06, 0),
                   end: Offset.zero,
                 ).animate(anim),
                 child: child,
@@ -813,7 +921,7 @@ class _HomeShellState extends State<HomeShell> {
           floatingActionButton: FloatingActionButton.extended(
             onPressed: () => _openCreateInvoiceSheet(context, data),
             icon: const Icon(Icons.receipt_long),
-            label: const Text('Create Invoice'),
+            label: const Text('New Invoice'),
           ),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,
@@ -825,11 +933,40 @@ class _HomeShellState extends State<HomeShell> {
                   icon: Icon(Icons.inventory_2_rounded), label: 'Stock'),
               NavigationDestination(
                   icon: Icon(Icons.folder_shared_rounded), label: 'Folders'),
+              NavigationDestination(
+                  icon: Icon(Icons.payments_rounded), label: 'Payments'),
             ],
           ),
         );
       },
     );
+  }
+
+  Future<void> _resetInvoiceSeqDialog(
+      BuildContext context, BusinessData d) async {
+    final ctrl = TextEditingController(text: d.nextInvoiceSeq.toString());
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Reset Invoice Sequence'),
+        content: TextField(
+          controller: ctrl,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Next Invoice Number'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Reset')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final nextSeq = (int.tryParse(ctrl.text.trim()) ?? 1).clamp(1, 9999999);
+    await _save(d.copyWith(nextInvoiceSeq: nextSeq));
   }
 
   Future<void> _openCreateInvoiceSheet(
@@ -846,19 +983,24 @@ class _HomeShellState extends State<HomeShell> {
     final searchCtrl = TextEditingController();
     final draftItems = <JsonMap>[];
 
-    void addItemToDraft(JsonMap stockItem) {
+    double rateForPartyItem(String pId, JsonMap stockItem) {
       final itemId = stockItem['id'].toString();
-      final lastRate =
-          (d.partyLastRates['${partyId}_$itemId']?['rate'] as num?)?.toDouble();
-      final rate = lastRate ?? ((stockItem['rate'] as num?)?.toDouble() ?? 0);
+      final saved =
+          (d.partyLastRates['${pId}_$itemId']?['rate'] as num?)?.toDouble();
+      return saved ?? ((stockItem['rate'] as num?)?.toDouble() ?? 0);
+    }
+
+    void addDraft(JsonMap stockItem) {
+      final itemId = stockItem['id'].toString();
+      final rate = rateForPartyItem(partyId, stockItem);
       final idx = draftItems.indexWhere((e) => e['itemId'] == itemId);
       if (idx >= 0) {
-        final curQty = (draftItems[idx]['qty'] as num?)?.toInt() ?? 1;
-        final nextQty = curQty + 1;
+        final nextQty = ((draftItems[idx]['qty'] as num?)?.toInt() ?? 1) + 1;
+        final curRate = (draftItems[idx]['rate'] as num?)?.toDouble() ?? rate;
         draftItems[idx] = {
           ...draftItems[idx],
           'qty': nextQty,
-          'amount': nextQty * ((draftItems[idx]['rate'] as num?)?.toDouble() ?? rate),
+          'amount': nextQty * curRate,
         };
       } else {
         draftItems.add({
@@ -872,26 +1014,27 @@ class _HomeShellState extends State<HomeShell> {
       }
     }
 
-    addItemToDraft(d.stock.first);
+    addDraft(d.stock.first);
 
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       builder: (_) => StatefulBuilder(
         builder: (ctx, setLocal) {
-          final query = searchCtrl.text.trim().toLowerCase();
-          final filteredStock = query.isEmpty
+          final q = searchCtrl.text.trim().toLowerCase();
+          final matches = q.isEmpty
               ? d.stock
               : d.stock
                   .where((s) =>
-                      (s['name']?.toString().toLowerCase() ?? '').contains(query))
+                      (s['name']?.toString().toLowerCase() ?? '').contains(q))
                   .toList();
 
           final partyObj = d.parties.firstWhere((e) => e['id'] == partyId);
-          final prevBalance = d.partyBalance(partyId).clamp(0.0, double.infinity);
-          final currentBillTotal = draftItems.fold<double>(
+          final prevBalance =
+              d.partyBalance(partyId).clamp(0.0, double.infinity);
+          final billTotal = draftItems.fold<double>(
               0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
-          final netPayable = currentBillTotal + prevBalance;
+          final netPayable = billTotal + prevBalance;
 
           return Padding(
             padding: EdgeInsets.fromLTRB(
@@ -909,22 +1052,21 @@ class _HomeShellState extends State<HomeShell> {
                               fontSize: 18, fontWeight: FontWeight.bold)),
                       TextButton.icon(
                         onPressed: () async {
-                          final previewMap = {
+                          final bytes = await buildInvoicePdfBytes({
                             'billNo': 'SPT-${d.nextInvoiceSeq}',
                             'partyName': partyObj['name'],
                             'date': DateFormat('yyyy-MM-dd')
                                 .format(DateTime.now()),
                             'biltyNo': biltyCtrl.text.trim(),
                             'items': draftItems,
-                            'grandTotal': currentBillTotal,
+                            'grandTotal': billTotal,
                             'previousBalance': prevBalance,
                             'netPayable': netPayable,
-                          };
-                          final bytes = await buildInvoicePdfBytes(previewMap);
+                          });
                           await Printing.layoutPdf(onLayout: (_) async => bytes);
                         },
                         icon: const Icon(Icons.print_rounded),
-                        label: const Text('Live Print Preview'),
+                        label: const Text('Print Preview'),
                       ),
                     ],
                   ),
@@ -948,7 +1090,8 @@ class _HomeShellState extends State<HomeShell> {
                                       as num?)
                                   ?.toDouble();
                           if (savedRate != null) {
-                            final qty = (draftItems[i]['qty'] as num?)?.toInt() ?? 1;
+                            final qty =
+                                (draftItems[i]['qty'] as num?)?.toInt() ?? 1;
                             draftItems[i] = {
                               ...draftItems[i],
                               'rate': savedRate,
@@ -963,7 +1106,7 @@ class _HomeShellState extends State<HomeShell> {
                     controller: biltyCtrl,
                     decoration: const InputDecoration(labelText: 'Bilty / LR No.'),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   TextField(
                     controller: searchCtrl,
                     decoration: const InputDecoration(
@@ -973,18 +1116,19 @@ class _HomeShellState extends State<HomeShell> {
                     onChanged: (_) => setLocal(() {}),
                   ),
                   SizedBox(
-                    height: 110,
+                    height: 105,
                     child: ListView.builder(
-                      itemCount: filteredStock.length,
+                      itemCount: matches.length,
                       itemBuilder: (_, i) {
-                        final s = filteredStock[i];
+                        final s = matches[i];
+                        final lastR = rateForPartyItem(partyId, s);
                         return ListTile(
                           dense: true,
                           title: Text('${s['name']} (${s['category']})'),
                           subtitle:
-                              Text('Qty: ${s['qty']} | Rate: ${fmtINR((s['rate'] as num?) ?? 0)}'),
+                              Text('Stock: ${s['qty']} | Party Rate: ${fmtINR(lastR)}'),
                           trailing: const Icon(Icons.add_circle_outline),
-                          onTap: () => setLocal(() => addItemToDraft(s)),
+                          onTap: () => setLocal(() => addDraft(s)),
                         );
                       },
                     ),
@@ -998,47 +1142,37 @@ class _HomeShellState extends State<HomeShell> {
                     return ListTile(
                       dense: true,
                       title: Text('${it['name']}'),
-                      subtitle: Text('Rate: ${fmtINR(rate)} | Amount: ${fmtINR(qty * rate)}'),
+                      subtitle: Text(
+                          'Qty: $qty | Rate: ${fmtINR(rate)} | Total: ${fmtINR(qty * rate)}'),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            icon: const Icon(Icons.remove_circle_outline),
-                            onPressed: () => setLocal(() {
-                              if (qty <= 1) {
-                                draftItems.removeAt(idx);
-                              } else {
-                                draftItems[idx] = {
-                                  ...it,
-                                  'qty': qty - 1,
-                                  'amount': (qty - 1) * rate,
-                                };
-                              }
-                            }),
-                          ),
-                          Text('$qty'),
-                          IconButton(
-                            icon: const Icon(Icons.add_circle_outline),
-                            onPressed: () => setLocal(() {
-                              draftItems[idx] = {
-                                ...it,
-                                'qty': qty + 1,
-                                'amount': (qty + 1) * rate,
-                              };
-                            }),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.edit, size: 18),
+                            icon: const Icon(Icons.edit_note, size: 20),
+                            tooltip: 'Edit Qty & Rate',
                             onPressed: () async {
-                              final rateCtrl =
+                              final qCtrl =
+                                  TextEditingController(text: qty.toString());
+                              final rCtrl =
                                   TextEditingController(text: rate.toString());
-                              final saved = await showDialog<bool>(
+                              final ok = await showDialog<bool>(
                                 context: ctx,
                                 builder: (_) => AlertDialog(
-                                  title: Text('Edit Rate - ${it['name']}'),
-                                  content: TextField(
-                                    controller: rateCtrl,
-                                    keyboardType: TextInputType.number,
+                                  title: Text('Edit ${it['name']}'),
+                                  content: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      TextField(
+                                          controller: qCtrl,
+                                          keyboardType: TextInputType.number,
+                                          decoration: const InputDecoration(
+                                              labelText: 'Quantity')),
+                                      TextField(
+                                          controller: rCtrl,
+                                          keyboardType: TextInputType.number,
+                                          decoration: const InputDecoration(
+                                              labelText: 'Rate')),
+                                    ],
                                   ),
                                   actions: [
                                     TextButton(
@@ -1052,30 +1186,44 @@ class _HomeShellState extends State<HomeShell> {
                                   ],
                                 ),
                               );
-                              if (saved == true) {
+                              if (ok == true) {
+                                final newQty =
+                                    (int.tryParse(qCtrl.text.trim()) ?? qty)
+                                        .clamp(0, 999999);
                                 final newRate =
-                                    double.tryParse(rateCtrl.text.trim()) ?? rate;
+                                    double.tryParse(rCtrl.text.trim()) ?? rate;
                                 setLocal(() {
-                                  draftItems[idx] = {
-                                    ...it,
-                                    'rate': newRate,
-                                    'amount': qty * newRate,
-                                  };
+                                  if (newQty == 0) {
+                                    draftItems.removeAt(idx);
+                                  } else {
+                                    draftItems[idx] = {
+                                      ...it,
+                                      'qty': newQty,
+                                      'rate': newRate,
+                                      'amount': newQty * newRate,
+                                    };
+                                  }
                                 });
                               }
                             },
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline,
+                                color: Colors.redAccent),
+                            onPressed: () =>
+                                setLocal(() => draftItems.removeAt(idx)),
                           ),
                         ],
                       ),
                     );
                   }),
-                  const SizedBox(height: 8),
-                  Text('Bill Total: ${fmtINR(currentBillTotal)}'),
-                  Text('Previous Pending: ${fmtINR(prevBalance)}'),
-                  Text('Final Net Payable: ${fmtINR(netPayable)}',
+                  const SizedBox(height: 6),
+                  Text('Bill Amount: ${fmtINR(billTotal)}'),
+                  Text('Previous Balance: ${fmtINR(prevBalance)}'),
+                  Text('Net Payable: ${fmtINR(netPayable)}',
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, color: Colors.amber)),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   FilledButton.icon(
                     onPressed: draftItems.isEmpty
                         ? null
@@ -1092,23 +1240,22 @@ class _HomeShellState extends State<HomeShell> {
                               'date': DateFormat('yyyy-MM-dd')
                                   .format(DateTime.now()),
                               'items': draftItems,
-                              'grandTotal': currentBillTotal,
+                              'grandTotal': billTotal,
                               'previousBalance': prevBalance,
                               'netPayable': netPayable,
                             };
 
                             final updatedStock = d.stock.map((s) {
-                              final soldItem = draftItems.firstWhere(
+                              final sold = draftItems.firstWhere(
                                 (e) => e['itemId'] == s['id'],
                                 orElse: () => const {},
                               );
-                              if (soldItem.isEmpty) return s;
-                              final curQty = (s['qty'] as num?)?.toInt() ?? 0;
-                              final soldQty =
-                                  (soldItem['qty'] as num?)?.toInt() ?? 0;
+                              if (sold.isEmpty) return s;
+                              final cur = (s['qty'] as num?)?.toInt() ?? 0;
+                              final used = (sold['qty'] as num?)?.toInt() ?? 0;
                               return {
                                 ...s,
-                                'qty': (curQty - soldQty).clamp(0, 999999)
+                                'qty': (cur - used).clamp(0, 999999)
                               };
                             }).toList();
 
@@ -1132,7 +1279,7 @@ class _HomeShellState extends State<HomeShell> {
                                 bytes: bytes, filename: '$billNo.pdf');
                           },
                     icon: const Icon(Icons.share),
-                    label: const Text('Save & Share PDF (WhatsApp / Print)'),
+                    label: const Text('Save & Share PDF (WhatsApp)'),
                   ),
                 ],
               ),
@@ -1214,8 +1361,7 @@ class DashboardTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
-    final todayInvoices =
-        data.invoices.where((i) => i['date'] == today).toList();
+    final todayBills = data.invoices.where((i) => i['date'] == today).toList();
     final mKey = data.currentMonthKey;
     final pKey = data.prevMonthKey;
     final salesTarget = data.salesTargetForMonth(mKey);
@@ -1225,9 +1371,9 @@ class DashboardTab extends StatelessWidget {
     final prevSales = data.monthSales(pKey);
     final overdue = data.overdueInvoices21Days();
 
-    final totalStockQty = data.stock
+    final stockUnits = data.stock
         .fold<int>(0, (s, item) => s + ((item['qty'] as num?)?.toInt() ?? 0));
-    final totalStockVal = data.stock.fold<double>(
+    final stockValue = data.stock.fold<double>(
       0,
       (s, item) =>
           s +
@@ -1235,18 +1381,17 @@ class DashboardTab extends StatelessWidget {
               ((item['rate'] as num?)?.toDouble() ?? 0)),
     );
 
-    final diffPct = prevSales <= 0
-        ? 100.0
-        : (((salesDone - prevSales) / prevSales) * 100);
+    final diffPct =
+        prevSales <= 0 ? 100.0 : (((salesDone - prevSales) / prevSales) * 100);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
       children: [
         if (overdue.isNotEmpty)
-          SmoothReveal(
+          Tilt3DCard(
             index: 0,
             child: Card(
-              color: const Color(0xFF3B1518),
+              color: const Color(0xFF451216),
               child: ListTile(
                 leading:
                     const Icon(Icons.warning_amber_rounded, color: Colors.amber),
@@ -1258,7 +1403,7 @@ class DashboardTab extends StatelessWidget {
               ),
             ),
           ),
-        SmoothReveal(
+        Tilt3DCard(
           index: 1,
           child: Card(
             child: Padding(
@@ -1272,19 +1417,18 @@ class DashboardTab extends StatelessWidget {
                       const Text('Stock Snapshot',
                           style: TextStyle(
                               fontWeight: FontWeight.bold, fontSize: 16)),
-                      Text('Units: $totalStockQty'),
-                      Text('Valuation: ${fmtINR(totalStockVal)}',
+                      Text('Units: $stockUnits'),
+                      Text('Valuation: ${fmtINR(stockValue)}',
                           style: const TextStyle(color: Colors.amber)),
                     ],
                   ),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      const Text('Today Bills',
-                          style: TextStyle(color: Colors.grey)),
-                      Text('${todayInvoices.length}',
+                      const Text('Today Bills'),
+                      Text('${todayBills.length}',
                           style: const TextStyle(
-                              fontSize: 24, fontWeight: FontWeight.w800)),
+                              fontSize: 26, fontWeight: FontWeight.w800)),
                     ],
                   ),
                 ],
@@ -1292,7 +1436,7 @@ class DashboardTab extends StatelessWidget {
             ),
           ),
         ),
-        SmoothReveal(
+        Tilt3DCard(
           index: 2,
           child: Card(
             child: Padding(
@@ -1315,14 +1459,14 @@ class DashboardTab extends StatelessWidget {
                     ],
                   ),
                   Text(
-                      'Sales Remaining: ${fmtINR((salesTarget - salesDone).clamp(0, double.infinity))} / ${fmtINR(salesTarget)}'),
+                      'Sales Left: ${fmtINR((salesTarget - salesDone).clamp(0, double.infinity))} / ${fmtINR(salesTarget)}'),
                   LinearProgressIndicator(
                       value: salesTarget == 0
                           ? 0
                           : (salesDone / salesTarget).clamp(0, 1)),
                   const SizedBox(height: 10),
                   Text(
-                      'Collection Remaining: ${fmtINR((colTarget - colDone).clamp(0, double.infinity))} / ${fmtINR(colTarget)}'),
+                      'Collection Left: ${fmtINR((colTarget - colDone).clamp(0, double.infinity))} / ${fmtINR(colTarget)}'),
                   LinearProgressIndicator(
                       value: colTarget == 0
                           ? 0
@@ -1332,7 +1476,7 @@ class DashboardTab extends StatelessWidget {
             ),
           ),
         ),
-        SmoothReveal(
+        Tilt3DCard(
           index: 3,
           child: Card(
             child: Padding(
@@ -1357,7 +1501,7 @@ class DashboardTab extends StatelessWidget {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   _BarRow(
                       label: pKey,
                       value: prevSales,
@@ -1374,10 +1518,10 @@ class DashboardTab extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 12),
-        const Text('Recent Invoices (Tap for Print / PDF)',
+        const SizedBox(height: 10),
+        const Text('Recent Invoices (Tap Print / Long-Press Delete)',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        ...data.invoices.take(20).map(
+        ...data.invoices.take(25).map(
               (inv) => Card(
                 child: ListTile(
                   title: Text('${inv['billNo']} - ${inv['partyName']}'),
@@ -1387,6 +1531,30 @@ class DashboardTab extends StatelessWidget {
                   onTap: () async {
                     final bytes = await buildInvoicePdfBytes(inv);
                     await Printing.layoutPdf(onLayout: (_) async => bytes);
+                  },
+                  onLongPress: () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (_) => AlertDialog(
+                        title: Text('Delete ${inv['billNo']}?'),
+                        content: const Text(
+                            'Remove this invoice from recent history.'),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(context, false),
+                              child: const Text('Cancel')),
+                          FilledButton(
+                              onPressed: () => Navigator.pop(context, true),
+                              child: const Text('Delete')),
+                        ],
+                      ),
+                    );
+                    if (ok == true) {
+                      final next = data.invoices
+                          .where((e) => e['id'] != inv['id'])
+                          .toList();
+                      await onSave(data.copyWith(invoices: next));
+                    }
                   },
                 ),
               ),
@@ -1525,17 +1693,17 @@ class _StockTabState extends State<StockTab> {
                   onChanged: (v) => setState(() => _category = v ?? 'All'),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               IconButton.filledTonal(
                 icon: const Icon(Icons.picture_as_pdf),
-                tooltip: 'Export Stock PDF',
+                tooltip: 'Download Stock PDF',
                 onPressed: () async {
                   final bytes = await buildStockPdfBytes(filtered, _category);
                   await Printing.sharePdf(
                       bytes: bytes, filename: 'stock_${_category}.pdf');
                 },
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               IconButton.filledTonal(
                 icon: const Icon(Icons.print),
                 tooltip: 'Print Stock',
@@ -1544,7 +1712,7 @@ class _StockTabState extends State<StockTab> {
                   await Printing.layoutPdf(onLayout: (_) async => bytes);
                 },
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               IconButton.filledTonal(
                 icon: const Icon(Icons.add),
                 tooltip: 'Add Item',
@@ -1572,15 +1740,52 @@ class _StockTabState extends State<StockTab> {
             itemBuilder: (_, i) {
               final s = filtered[i];
               final qty = (s['qty'] as num?)?.toInt() ?? 0;
-              final isLow = qty <= 5;
+              final isLow = qty <= kLowStockThreshold;
               final sold = soldMap[s['id']?.toString() ?? ''] ?? 0;
               return Card(
-                color: isLow ? const Color(0xFF451216) : null,
+                color: isLow ? const Color(0xFF5C1118) : null,
                 child: ListTile(
                   title: Text('${s['name']}'),
-                  subtitle: Text(
-                      '${s['category']} | Qty: $qty | 30d Sold: $sold'),
-                  trailing: Text(fmtINR((s['rate'] as num?) ?? 0)),
+                  subtitle:
+                      Text('${s['category']} | Qty: $qty | 30d Sold: $sold'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(fmtINR((s['rate'] as num?) ?? 0)),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline,
+                            color: Colors.redAccent),
+                        tooltip: 'Delete Item',
+                        onPressed: () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (_) => AlertDialog(
+                              title: Text('Delete ${s['name']}?'),
+                              content: const Text(
+                                  'Permanently remove this item from stock.'),
+                              actions: [
+                                TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, false),
+                                    child: const Text('Cancel')),
+                                FilledButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, true),
+                                    child: const Text('Delete')),
+                              ],
+                            ),
+                          );
+                          if (ok == true) {
+                            final next = widget.data.stock
+                                .where((e) => e['id'] != s['id'])
+                                .toList();
+                            await widget.onSave(
+                                widget.data.copyWith(stock: next));
+                          }
+                        },
+                      ),
+                    ],
+                  ),
                   onTap: () => _editStockDialog(context, s),
                 ),
               );
@@ -1721,7 +1926,9 @@ class _FoldersTabState extends State<FoldersTab> {
               final id = p['id'].toString();
               final bills = widget.data.invoices
                   .where((inv) => inv['partyId'] == id)
-                  .toList();
+                  .toList()
+                ..sort((a, b) => (b['date']?.toString() ?? '')
+                    .compareTo(a['date']?.toString() ?? ''));
               final pays = widget.data.payments
                   .where((pay) => pay['partyId'] == id)
                   .toList();
@@ -1734,11 +1941,12 @@ class _FoldersTabState extends State<FoldersTab> {
                   title: Text(p['name'].toString()),
                   subtitle:
                       Text('${bills.length} Bills | Balance: ${fmtINR(bal)}'),
+                  onTap: () => _openPartyLedgerSheet(context, p, bills, pays, bal),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        icon: const Icon(Icons.receipt_long,
+                        icon: const Icon(Icons.picture_as_pdf,
                             color: Colors.lightBlueAccent),
                         tooltip: 'Share Ledger PDF',
                         onPressed: () async {
@@ -1753,12 +1961,12 @@ class _FoldersTabState extends State<FoldersTab> {
                             color: Colors.redAccent),
                         tooltip: 'Delete Party',
                         onPressed: () async {
-                          final confirm = await showDialog<bool>(
+                          final ok = await showDialog<bool>(
                             context: context,
                             builder: (_) => AlertDialog(
                               title: Text('Delete ${p['name']}?'),
-                              content: const Text(
-                                  'Remove this party folder from the list.'),
+                              content:
+                                  const Text('Remove this party folder.'),
                               actions: [
                                 TextButton(
                                     onPressed: () =>
@@ -1771,12 +1979,13 @@ class _FoldersTabState extends State<FoldersTab> {
                               ],
                             ),
                           );
-                          if (confirm != true) return;
-                          final next = widget.data.parties
-                              .where((e) => e['id'] != id)
-                              .toList();
-                          await widget.onSave(
-                              widget.data.copyWith(parties: next));
+                          if (ok == true) {
+                            final next = widget.data.parties
+                                .where((e) => e['id'] != id)
+                                .toList();
+                            await widget.onSave(
+                                widget.data.copyWith(parties: next));
+                          }
                         },
                       ),
                     ],
@@ -1787,6 +1996,105 @@ class _FoldersTabState extends State<FoldersTab> {
           ),
         ),
       ],
+    );
+  }
+
+  void _openPartyLedgerSheet(BuildContext context, JsonMap party,
+      List<JsonMap> bills, List<JsonMap> pays, double bal) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.75,
+        builder: (_, ctrl) => Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('${party['name']} Ledger',
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.bold)),
+                  IconButton(
+                    icon: const Icon(Icons.share),
+                    onPressed: () async {
+                      final bytes =
+                          await buildPartyLedgerPdfBytes(party, bills, pays, bal);
+                      await Printing.sharePdf(
+                          bytes: bytes,
+                          filename: '${party['name']}_ledger.pdf');
+                    },
+                  ),
+                ],
+              ),
+              Text('Balance: ${fmtINR(bal)}',
+                  style: const TextStyle(color: Colors.amber)),
+              const Divider(),
+              Expanded(
+                child: ListView(
+                  controller: ctrl,
+                  children: [
+                    ...bills.map((inv) => ListTile(
+                          title: Text('${inv['billNo']} (${inv['date']})'),
+                          subtitle: Text(
+                              'LR: ${inv['biltyNo'] ?? '-'} | ${fmtINR((inv['grandTotal'] as num?) ?? 0)}'),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.print_rounded),
+                                onPressed: () async {
+                                  final bytes = await buildInvoicePdfBytes(inv);
+                                  await Printing.layoutPdf(
+                                      onLayout: (_) async => bytes);
+                                },
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline,
+                                    color: Colors.redAccent),
+                                tooltip: 'Delete Bill (Keep Balance)',
+                                onPressed: () async {
+                                  final amt =
+                                      (inv['grandTotal'] as num?)?.toDouble() ??
+                                          0;
+                                  final nextInvoices = widget.data.invoices
+                                      .where((e) => e['id'] != inv['id'])
+                                      .toList();
+                                  final nextParties = widget.data.parties
+                                      .map((pItem) {
+                                        if (pItem['id'] != party['id']) {
+                                          return pItem;
+                                        }
+                                        final curOpen =
+                                            (pItem['openingBalance'] as num?)
+                                                    ?.toDouble() ??
+                                                0;
+                                        return {
+                                          ...pItem,
+                                          'openingBalance': curOpen + amt,
+                                        };
+                                      })
+                                      .toList();
+                                  await widget.onSave(widget.data.copyWith(
+                                    invoices: nextInvoices,
+                                    parties: nextParties,
+                                  ));
+                                  if (context.mounted) Navigator.pop(context);
+                                },
+                              ),
+                            ],
+                          ),
+                        )),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1834,5 +2142,104 @@ class _FoldersTabState extends State<FoldersTab> {
         'openingBalance': double.tryParse(openCtrl.text.trim()) ?? 0,
       });
     await widget.onSave(widget.data.copyWith(parties: list));
+  }
+}
+
+class PaymentsTab extends StatefulWidget {
+  final BusinessData data;
+  final Future<void> Function(BusinessData) onSave;
+  const PaymentsTab({super.key, required this.data, required this.onSave});
+
+  @override
+  State<PaymentsTab> createState() => _PaymentsTabState();
+}
+
+class _PaymentsTabState extends State<PaymentsTab> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final parties = widget.data.parties
+        .where((p) => (p['name']?.toString().toLowerCase() ?? '').contains(q))
+        .toList();
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+          child: TextField(
+            decoration: const InputDecoration(
+              labelText: 'Search Party to Collect Payment',
+              prefixIcon: Icon(Icons.search),
+            ),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
+            itemCount: parties.length,
+            itemBuilder: (_, i) {
+              final p = parties[i];
+              final id = p['id'].toString();
+              final bal = widget.data.partyBalance(id);
+              return Card(
+                child: ListTile(
+                  title: Text(p['name'].toString()),
+                  subtitle: Text('Pending Balance: ${fmtINR(bal)}'),
+                  trailing: FilledButton.tonal(
+                    onPressed: () => _collectDialog(context, p),
+                    child: const Text('Collect'),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _collectDialog(BuildContext context, JsonMap party) async {
+    final amtCtrl = TextEditingController();
+    final noteCtrl = TextEditingController(text: 'Cash / UPI');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text('Collect - ${party['name']}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: amtCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Amount')),
+            TextField(
+                controller: noteCtrl,
+                decoration: const InputDecoration(labelText: 'Mode / Note')),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Save')),
+        ],
+      ),
+    );
+    final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
+    if (ok != true || amt <= 0) return;
+    final list = List<JsonMap>.from(widget.data.payments)
+      ..insert(0, {
+        'id': 'pay_${DateTime.now().millisecondsSinceEpoch}',
+        'partyId': party['id'].toString(),
+        'date': DateFormat('yyyy-MM-dd').format(DateTime.now()),
+        'amount': amt,
+        'note': noteCtrl.text.trim(),
+      });
+    await widget.onSave(widget.data.copyWith(payments: list));
   }
 }
