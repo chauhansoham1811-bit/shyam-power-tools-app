@@ -27,8 +27,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-flutter:
-  uses-material-design: true
   shaders:
     - assets/shaders/motion_blur.frag
 
