@@ -34,31 +34,30 @@ class MotionBlurTransition extends StatelessWidget {
       animation: animation,
       builder: (context, _) {
         final t = animation.value;
-        final blurAmount = (1.0 - (t - 0.5).abs() * 2.0).clamp(0.0, 1.0);
-        final program = MotionBlurController._program;
+        final blurSigma = ((1.0 - (t - 0.5).abs() * 2.0).clamp(0.0, 1.0)) * 3.5;
 
         final slide = SlideTransition(
           position: Tween<Offset>(
             begin: const Offset(0.08, 0.0),
             end: Offset.zero,
-          ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic)),
+          ).animate(
+            CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+          ),
           child: FadeTransition(opacity: animation, child: child),
         );
 
-        if (program == null || blurAmount <= 0.01) {
+        if (blurSigma <= 0.15) {
           return slide;
         }
 
-        try {
-          final shader = program.fragmentShader();
-          final filter = ui.ImageFilter.shader(shader);
-          return ImageFiltered(
-            imageFilter: filter,
-            child: slide,
-          );
-        } catch (_) {
-          return slide;
-        }
+        return ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(
+            sigmaX: blurSigma,
+            sigmaY: 0.0,
+            tileMode: TileMode.decal,
+          ),
+          child: slide,
+        );
       },
     );
   }
