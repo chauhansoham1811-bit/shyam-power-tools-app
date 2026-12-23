@@ -12,7 +12,6 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
-import 'motion_blur_layer.dart';
 
 typedef JsonMap = Map<String, dynamic>;
 
@@ -21,10 +20,10 @@ const String kFirmAddress = 'Katargam, Surat - 395004';
 const String kFirmPhones = '93289 40531 | 94262 32123';
 const String kDocPath = 'businesses/shyam_power_tools';
 
-// Sky-Blue + White palette
 const Color kBgWhite = Color(0xFFF8FBFF);
 const Color kSurfaceWhite = Color(0xFFFFFFFF);
 const Color kSkyTint = Color(0xFFE0F2FE);
+const Color kSkyLight = Color(0xFFF0F9FF);
 const Color kSkyBorder = Color(0xFFBAE6FD);
 const Color kSkyPrimary = Color(0xFF0284C7);
 const Color kSkyDark = Color(0xFF0369A1);
@@ -214,7 +213,6 @@ class ShyamPowerToolsApp extends StatelessWidget {
           foregroundColor: kInkDark,
           elevation: 0,
           surfaceTintColor: Colors.transparent,
-          shape: Border(bottom: BorderSide(color: kSkyBorder)),
         ),
         navigationBarTheme: NavigationBarThemeData(
           backgroundColor: kSurfaceWhite,
@@ -267,59 +265,6 @@ class ShyamPowerToolsApp extends StatelessWidget {
   }
 }
 
-class Tilt3DCard extends StatefulWidget {
-  final Widget child;
-  final int index;
-  const Tilt3DCard({super.key, required this.child, this.index = 0});
-
-  @override
-  State<Tilt3DCard> createState() => _Tilt3DCardState();
-}
-
-class _Tilt3DCardState extends State<Tilt3DCard> {
-  double _rx = 0;
-  double _ry = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: (360 + widget.index * 35).clamp(360, 750)),
-      curve: Curves.easeOutCubic,
-      builder: (context, t, child) {
-        final matrix = Matrix4.identity()
-          ..setEntry(3, 2, 0.0012)
-          ..rotateX(_rx + (1 - t) * 0.08)
-          ..rotateY(_ry);
-        return Opacity(
-          opacity: t,
-          child: Transform.translate(
-            offset: Offset(0, (1 - t) * 14),
-            child: Transform(
-              alignment: Alignment.center,
-              transform: matrix,
-              child: child,
-            ),
-          ),
-        );
-      },
-      child: GestureDetector(
-        onPanUpdate: (d) {
-          setState(() {
-            _ry = (_ry + d.delta.dx * 0.004).clamp(-0.12, 0.12);
-            _rx = (_rx - d.delta.dy * 0.004).clamp(-0.12, 0.12);
-          });
-        },
-        onPanEnd: (_) => setState(() {
-          _rx = 0;
-          _ry = 0;
-        }),
-        child: widget.child,
-      ),
-    );
-  }
-}
-
 class SplashGate extends StatefulWidget {
   const SplashGate({super.key});
 
@@ -327,28 +272,15 @@ class SplashGate extends StatefulWidget {
   State<SplashGate> createState() => _SplashGateState();
 }
 
-class _SplashGateState extends State<SplashGate>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
+class _SplashGateState extends State<SplashGate> {
   bool _done = false;
 
   @override
   void initState() {
     super.initState();
-    MotionBlurController.load();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    )..forward();
-    Future.delayed(const Duration(milliseconds: 1050), () {
+    Future.delayed(const Duration(milliseconds: 550), () {
       if (mounted) setState(() => _done = true);
     });
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
   }
 
   @override
@@ -358,56 +290,37 @@ class _SplashGateState extends State<SplashGate>
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [kSkyTint, kBgWhite],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFBAE6FD), kSkyLight, kBgWhite],
           ),
         ),
         child: Center(
-          child: AnimatedBuilder(
-            animation: _ctrl,
-            builder: (_, __) {
-              final t = Curves.easeOutBack.transform(_ctrl.value);
-              return Opacity(
-                opacity: _ctrl.value,
-                child: Transform.scale(
-                  scale: 0.8 + 0.2 * t,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 96,
-                        height: 96,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(28),
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFF38BDF8), kSkyDark],
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: kSkyPrimary.withOpacity(0.25),
-                              blurRadius: 26,
-                              offset: const Offset(0, 10),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(Icons.handyman_rounded,
-                            size: 50, color: Colors.white),
-                      ),
-                      const SizedBox(height: 16),
-                      const Text(kFirmName,
-                          style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              color: kInkDark)),
-                      const Text('Sky-Blue Counter Billing & Ledger',
-                          style: TextStyle(
-                              color: kSkyDark, fontWeight: FontWeight.w600)),
-                    ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 92,
+                height: 92,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(28),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF38BDF8), kSkyDark],
                   ),
                 ),
-              );
-            },
+                child: const Icon(Icons.handyman_rounded,
+                    size: 48, color: Colors.white),
+              ),
+              const SizedBox(height: 16),
+              const Text(kFirmName,
+                  style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: kInkDark)),
+              const Text('Smooth Sky-Blue Billing',
+                  style:
+                      TextStyle(color: kSkyDark, fontWeight: FontWeight.w600)),
+            ],
           ),
         ),
       ),
@@ -470,9 +383,9 @@ class _LoginScreenState extends State<LoginScreen> {
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [kSkyTint, kBgWhite],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFFBAE6FD), kSkyLight, kBgWhite],
           ),
         ),
         child: Center(
@@ -825,70 +738,84 @@ class _DraftItemTileState extends State<_DraftItemTile> {
     final rate = (widget.item['rate'] as num?)?.toDouble() ?? 0;
     final overStock = qty > widget.availableStock;
 
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '${widget.item['name']} (Stock: ${widget.availableStock})',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, color: kInkDark),
-                  ),
-                ),
-                Text(fmtINR(qty * rate),
-                    style: const TextStyle(
-                        color: kSkyDark, fontWeight: FontWeight.w700)),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline,
-                      color: Colors.redAccent, size: 20),
-                  onPressed: widget.onRemove,
-                ),
-              ],
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _qtyCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Qty (Type)',
-                      isDense: true,
-                    ),
-                    onChanged: (_) => _recalc(),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    controller: _rateCtrl,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    decoration: const InputDecoration(
-                      labelText: 'Rate (Type)',
-                      isDense: true,
-                    ),
-                    onChanged: (_) => _recalc(),
-                  ),
-                ),
-              ],
-            ),
-            if (overStock)
-              const Padding(
-                padding: EdgeInsets.only(top: 4),
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: overStock ? const Color(0xFFFEF2F2) : kSkyLight,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: overStock ? const Color(0xFFFECACA) : kSkyBorder,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
                 child: Text(
-                  'Warning: Qty exceeds available stock.',
-                  style: TextStyle(color: Colors.redAccent, fontSize: 12),
+                  '${widget.item['name']} · Stk:${widget.availableStock}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                      color: kInkDark),
                 ),
               ),
-          ],
-        ),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 58,
+                child: TextField(
+                  controller: _qtyCtrl,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(fontSize: 12.5),
+                  decoration: const InputDecoration(
+                    labelText: 'Qty',
+                    isDense: true,
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  ),
+                  onChanged: (_) => _recalc(),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 74,
+                child: TextField(
+                  controller: _rateCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  style: const TextStyle(fontSize: 12.5),
+                  decoration: const InputDecoration(
+                    labelText: 'Rate',
+                    isDense: true,
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  ),
+                  onChanged: (_) => _recalc(),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(fmtINR(qty * rate),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                      color: kSkyDark)),
+              InkWell(
+                onTap: widget.onRemove,
+                child: const Padding(
+                  padding: EdgeInsets.only(left: 4),
+                  child: Icon(Icons.close, size: 17, color: Colors.redAccent),
+                ),
+              ),
+            ],
+          ),
+          if (overStock)
+            const Text('Exceeds stock',
+                style: TextStyle(color: Colors.redAccent, fontSize: 10.5)),
+        ],
       ),
     );
   }
@@ -1227,7 +1154,10 @@ Future<void> openInvoicePreviewDialog(BuildContext context, JsonMap inv) async {
         height: MediaQuery.of(ctx).size.height * 0.88,
         child: Column(
           children: [
-            Padding(
+            Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(colors: [kSkyTint, kSurfaceWhite]),
+              ),
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
               child: Row(
                 children: [
@@ -1634,18 +1564,29 @@ class _HomeShellState extends State<HomeShell> {
 
         return Scaffold(
           appBar: AppBar(
+            flexibleSpace: Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [kSurfaceWhite, kSkyLight, kSkyTint],
+                ),
+                border: Border(bottom: BorderSide(color: kSkyBorder)),
+              ),
+            ),
             title: Row(
               children: [
                 Container(
                   width: 30,
                   height: 30,
                   decoration: BoxDecoration(
-                    color: kSkyTint,
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF38BDF8), kSkyDark],
+                    ),
                     borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: kSkyBorder),
                   ),
                   child: const Icon(Icons.handyman_rounded,
-                      size: 17, color: kSkyDark),
+                      size: 17, color: Colors.white),
                 ),
                 const SizedBox(width: 10),
                 Text(
@@ -1663,12 +1604,9 @@ class _HomeShellState extends State<HomeShell> {
             ],
           ),
           body: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 300),
-            switchInCurve: Curves.easeOutCubic,
-            transitionBuilder: (child, anim) => MotionBlurTransition(
-              animation: anim,
-              child: child,
-            ),
+            duration: const Duration(milliseconds: 180),
+            transitionBuilder: (child, anim) =>
+                FadeTransition(opacity: anim, child: child),
             child: KeyedSubtree(key: ValueKey(_tab), child: pages[_tab]),
           ),
           floatingActionButton: FloatingActionButton.extended(
@@ -1718,8 +1656,7 @@ class _HomeShellState extends State<HomeShell> {
                         '${q['partyName']} - ${fmtINR((q['grandTotal'] as num?) ?? 0)}'),
                     subtitle: Text('${q['date']}'),
                     trailing: IconButton(
-                      icon:
-                          const Icon(Icons.preview_rounded, color: kSkyDark),
+                      icon: const Icon(Icons.preview_rounded, color: kSkyDark),
                       onPressed: () => openInvoicePreviewDialog(context, q),
                     ),
                   )),
@@ -1823,19 +1760,31 @@ class _HomeShellState extends State<HomeShell> {
                   decoration:
                       const InputDecoration(labelText: 'Date (YYYY-MM-DD)'),
                 ),
+                const SizedBox(height: 6),
                 TextField(
                   controller: biltyCtrl,
                   decoration: const InputDecoration(labelText: 'Bilty / LR No.'),
                 ),
-                TextField(
-                  controller: discCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Discount'),
-                ),
-                TextField(
-                  controller: transCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Transport'),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: discCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Discount'),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: TextField(
+                        controller: transCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration:
+                            const InputDecoration(labelText: 'Transport'),
+                      ),
+                    ),
+                  ],
                 ),
                 const Divider(),
                 ...items.asMap().entries.map((entry) {
@@ -1964,6 +1913,7 @@ class _HomeShellState extends State<HomeShell> {
     final transCtrl = TextEditingController(text: '0');
     final searchCtrl = TextEditingController();
     final draftItems = <JsonMap>[];
+    bool showPicker = true;
 
     double rateForPartyItem(String pId, JsonMap stockItem) {
       final itemId = stockItem['id'].toString();
@@ -2066,209 +2016,253 @@ class _HomeShellState extends State<HomeShell> {
 
           return Padding(
             padding: EdgeInsets.fromLTRB(
-                16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+                14, 12, 14, MediaQuery.of(ctx).viewInsets.bottom + 14),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('Bill #SPT-${d.nextInvoiceSeq}',
-                          style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.bold)),
-                      TextButton.icon(
-                        onPressed: () =>
-                            openInvoicePreviewDialog(ctx, buildDraftInvoice()),
-                        icon: const Icon(Icons.preview_rounded, color: kSkyDark),
-                        label: const Text('2× A5 Preview',
-                            style: TextStyle(color: kSkyDark)),
-                      ),
-                    ],
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      gradient:
+                          const LinearGradient(colors: [kSkyTint, kSkyLight]),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: kSkyBorder),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                            'Bill #SPT-${d.nextInvoiceSeq} · ${draftItems.length} items',
+                            style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: kInkDark)),
+                        Row(
+                          children: [
+                            TextButton.icon(
+                              onPressed: () => setLocal(
+                                  () => showPicker = !showPicker),
+                              icon: Icon(
+                                  showPicker
+                                      ? Icons.keyboard_arrow_up
+                                      : Icons.add_circle_outline,
+                                  size: 18,
+                                  color: kSkyDark),
+                              label: Text(showPicker ? 'Hide Add' : 'Add Item',
+                                  style: const TextStyle(color: kSkyDark)),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.preview_rounded,
+                                  color: kSkyDark),
+                              onPressed: () => openInvoicePreviewDialog(
+                                  ctx, buildDraftInvoice()),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                   if (hasDuplicateBill)
                     Container(
-                      padding: const EdgeInsets.all(8),
-                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(6),
+                      margin: const EdgeInsets.only(top: 6),
                       decoration: BoxDecoration(
                         color: const Color(0xFFFFFBEB),
                         border: Border.all(color: const Color(0xFFFDE68A)),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Text(
-                        'Warning: Similar bill already exists for this party on this date.',
-                        style: TextStyle(color: Color(0xFF92400E)),
+                        'Warning: Similar bill already exists for this party today.',
+                        style: TextStyle(
+                            color: Color(0xFF92400E), fontSize: 12),
                       ),
                     ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: partySearchCtrl,
+                          style: const TextStyle(fontSize: 13),
+                          decoration: InputDecoration(
+                            labelText: 'Party: ${partyObj['name']}',
+                            isDense: true,
+                          ),
+                          onChanged: (_) => setLocal(() {}),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: biltyCtrl,
+                          style: const TextStyle(fontSize: 13),
+                          decoration: const InputDecoration(
+                              labelText: 'LR No.', isDense: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (pq.isNotEmpty)
+                    SizedBox(
+                      height: 52,
+                      child: ListView.builder(
+                        itemCount: partyMatches.length,
+                        itemBuilder: (_, i) {
+                          final p = partyMatches[i];
+                          return ListTile(
+                            dense: true,
+                            title: Text(p['name'].toString()),
+                            onTap: () => setLocal(() {
+                              partyId = p['id'].toString();
+                              partySearchCtrl.clear();
+                            }),
+                          );
+                        },
+                      ),
+                    ),
+                  if (showPicker) ...[
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: searchCtrl,
+                      style: const TextStyle(fontSize: 13),
+                      decoration: const InputDecoration(
+                        labelText: 'Search Item to Add',
+                        prefixIcon: Icon(Icons.search, size: 18),
+                        isDense: true,
+                      ),
+                      onChanged: (_) => setLocal(() {}),
+                    ),
+                    SizedBox(
+                      height: 76,
+                      child: ListView.builder(
+                        itemCount: matches.length,
+                        itemBuilder: (_, i) {
+                          final s = matches[i];
+                          final lastR = rateForPartyItem(partyId, s);
+                          final hist = d.rateHistoryForPartyItem(
+                              partyId, s['id'].toString());
+                          return ListTile(
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            title: Text('${s['name']}',
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(
+                                'Stk:${s['qty']} · ${fmtINR(lastR)}',
+                                style: const TextStyle(fontSize: 11)),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.history,
+                                      size: 17, color: kSkyDark),
+                                  onPressed: () => showDialog(
+                                    context: ctx,
+                                    builder: (_) => AlertDialog(
+                                      title:
+                                          Text('Rate History: ${s['name']}'),
+                                      content: Text(hist.isEmpty
+                                          ? 'No previous bills.'
+                                          : hist
+                                              .map((h) =>
+                                                  '${h['date']} (${h['billNo']}): ${fmtINR((h['rate'] as num?) ?? 0)}')
+                                              .join('\n')),
+                                      actions: [
+                                        TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(ctx),
+                                            child: const Text('Close')),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const Icon(Icons.add_circle_outline,
+                                    color: kSkyPrimary, size: 20),
+                              ],
+                            ),
+                            onTap: () => setLocal(() => addDraft(s)),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  // Dedicated scrollable draft items box so 7-8 items stay clean
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 270),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: draftItems.length,
+                      itemBuilder: (_, idx) {
+                        final it = draftItems[idx];
+                        final stockObj = d.stock.firstWhere(
+                          (s) => s['id'] == it['itemId'],
+                          orElse: () => const {'qty': 0},
+                        );
+                        final avail = (stockObj['qty'] as num?)?.toInt() ?? 0;
+                        return _DraftItemTile(
+                          key: ValueKey('draft_${it['itemId']}_$partyId'),
+                          item: it,
+                          availableStock: avail,
+                          onChanged: () => setLocal(() {}),
+                          onRemove: () =>
+                              setLocal(() => draftItems.removeAt(idx)),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Expanded(
                         child: TextField(
                           controller: dateCtrl,
-                          decoration: const InputDecoration(labelText: 'Date'),
+                          style: const TextStyle(fontSize: 12.5),
+                          decoration: const InputDecoration(
+                              labelText: 'Date', isDense: true),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: biltyCtrl,
-                          decoration:
-                              const InputDecoration(labelText: 'Bilty / LR'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: partySearchCtrl,
-                    decoration: InputDecoration(
-                      labelText: 'Party: ${partyObj['name']}',
-                      prefixIcon: const Icon(Icons.person_search),
-                    ),
-                    onChanged: (_) => setLocal(() {}),
-                  ),
-                  SizedBox(
-                    height: 60,
-                    child: ListView.builder(
-                      itemCount: partyMatches.length,
-                      itemBuilder: (_, i) {
-                        final p = partyMatches[i];
-                        final selected = p['id'].toString() == partyId;
-                        return ListTile(
-                          dense: true,
-                          selected: selected,
-                          selectedTileColor: kSkyTint,
-                          title: Text(p['name'].toString()),
-                          trailing:
-                              Text(fmtINR(d.partyBalance(p['id'].toString()))),
-                          onTap: () => setLocal(() {
-                            partyId = p['id'].toString();
-                            for (var j = 0; j < draftItems.length; j++) {
-                              final itemId = draftItems[j]['itemId'].toString();
-                              final savedRate =
-                                  (d.partyLastRates['${partyId}_$itemId']
-                                          ?['rate'] as num?)
-                                      ?.toDouble();
-                              if (savedRate != null) {
-                                final qty =
-                                    (draftItems[j]['qty'] as num?)?.toInt() ??
-                                        1;
-                                draftItems[j] = {
-                                  ...draftItems[j],
-                                  'rate': savedRate,
-                                  'amount': qty * savedRate,
-                                };
-                              }
-                            }
-                          }),
-                        );
-                      },
-                    ),
-                  ),
-                  TextField(
-                    controller: searchCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Search Item to Add',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                    onChanged: (_) => setLocal(() {}),
-                  ),
-                  SizedBox(
-                    height: 88,
-                    child: ListView.builder(
-                      itemCount: matches.length,
-                      itemBuilder: (_, i) {
-                        final s = matches[i];
-                        final lastR = rateForPartyItem(partyId, s);
-                        final hist = d.rateHistoryForPartyItem(
-                            partyId, s['id'].toString());
-                        return ListTile(
-                          dense: true,
-                          title: Text('${s['name']} (${s['category']})'),
-                          subtitle: Text(
-                              'Stock: ${s['qty']} | Rate: ${fmtINR(lastR)}'),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.history,
-                                    size: 18, color: kSkyDark),
-                                onPressed: () => showDialog(
-                                  context: ctx,
-                                  builder: (_) => AlertDialog(
-                                    title: Text('Rate History: ${s['name']}'),
-                                    content: Text(hist.isEmpty
-                                        ? 'No previous bills for this party.'
-                                        : hist
-                                            .map((h) =>
-                                                '${h['date']} (${h['billNo']}): ${fmtINR((h['rate'] as num?) ?? 0)}')
-                                            .join('\n')),
-                                    actions: [
-                                      TextButton(
-                                          onPressed: () => Navigator.pop(ctx),
-                                          child: const Text('Close')),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const Icon(Icons.add_circle_outline,
-                                  color: kSkyPrimary),
-                            ],
-                          ),
-                          onTap: () => setLocal(() => addDraft(s)),
-                        );
-                      },
-                    ),
-                  ),
-                  const Divider(),
-                  ...draftItems.asMap().entries.map((entry) {
-                    final idx = entry.key;
-                    final it = entry.value;
-                    final stockObj = d.stock.firstWhere(
-                      (s) => s['id'] == it['itemId'],
-                      orElse: () => const {'qty': 0},
-                    );
-                    final avail = (stockObj['qty'] as num?)?.toInt() ?? 0;
-                    return _DraftItemTile(
-                      key: ValueKey('draft_${it['itemId']}_$partyId'),
-                      item: it,
-                      availableStock: avail,
-                      onChanged: () => setLocal(() {}),
-                      onRemove: () => setLocal(() => draftItems.removeAt(idx)),
-                    );
-                  }),
-                  Row(
-                    children: [
+                      const SizedBox(width: 6),
                       Expanded(
                         child: TextField(
                           controller: discCtrl,
                           keyboardType: TextInputType.number,
-                          decoration:
-                              const InputDecoration(labelText: 'Discount'),
+                          style: const TextStyle(fontSize: 12.5),
+                          decoration: const InputDecoration(
+                              labelText: 'Disc', isDense: true),
                           onChanged: (_) => setLocal(() {}),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Expanded(
                         child: TextField(
                           controller: transCtrl,
                           keyboardType: TextInputType.number,
-                          decoration:
-                              const InputDecoration(labelText: 'Transport'),
+                          style: const TextStyle(fontSize: 12.5),
+                          decoration: const InputDecoration(
+                              labelText: 'LR/Trn', isDense: true),
                           onChanged: (_) => setLocal(() {}),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text(
-                      'Bill Total: ${fmtINR(billTotal)} (Round: ${fmtINR(roundOff)})'),
-                  Text('Previous Balance: ${fmtINR(prevBalance)}'),
-                  Text('Net Payable: ${fmtINR(netPayable)}',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold, color: kSkyDark)),
-                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Bill: ${fmtINR(billTotal)}',
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text('Net Payable: ${fmtINR(netPayable)}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, color: kSkyDark)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       Expanded(
@@ -2287,7 +2281,7 @@ class _HomeShellState extends State<HomeShell> {
                                   ));
                                   if (context.mounted) Navigator.pop(context);
                                 },
-                          child: const Text('Save Draft'),
+                          child: const Text('Draft'),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -2516,7 +2510,7 @@ class _DashboardTabState extends State<DashboardTab> {
               gradient: const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [kSurfaceWhite, Color(0xFFF0F9FF)],
+                colors: [kSurfaceWhite, kSkyLight, kSkyTint],
               ),
             ),
             padding: const EdgeInsets.all(14),
