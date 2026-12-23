@@ -30,7 +30,7 @@ const List<String> kFixedCategories = [
 const int kLowStockThreshold = 2;
 
 enum PrintFormat {
-  a4Duplicate('A4 (2x Original + Duplicate)', PdfPageFormat.a4),
+  a4Duplicate('A4 (2× A5: Original + Duplicate)', PdfPageFormat.a4),
   a4Single('A4 (Single Copy)', PdfPageFormat.a4),
   a5('A5 Invoice', PdfPageFormat.a5),
   thermal80('Thermal 80mm Roll', PdfPageFormat.roll80);
@@ -211,7 +211,7 @@ class _ShyamPowerToolsAppState extends State<ShyamPowerToolsApp> {
           elevation: 0,
           color: Colors.white,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
             side: const BorderSide(color: Color(0xFFE2E8F0)),
           ),
         ),
@@ -230,7 +230,7 @@ class _ShyamPowerToolsAppState extends State<ShyamPowerToolsApp> {
           elevation: 0,
           color: const Color(0xFF111827),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
             side: const BorderSide(color: Color(0xFF1F2937)),
           ),
         ),
@@ -257,17 +257,17 @@ class _Tilt3DCardState extends State<Tilt3DCard> {
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: (420 + widget.index * 45).clamp(420, 900)),
+      duration: Duration(milliseconds: (360 + widget.index * 35).clamp(360, 750)),
       curve: Curves.easeOutCubic,
       builder: (context, t, child) {
         final matrix = Matrix4.identity()
-          ..setEntry(3, 2, 0.0014)
-          ..rotateX(_rx + (1 - t) * 0.14)
+          ..setEntry(3, 2, 0.0012)
+          ..rotateX(_rx + (1 - t) * 0.08)
           ..rotateY(_ry);
         return Opacity(
           opacity: t,
           child: Transform.translate(
-            offset: Offset(0, (1 - t) * 20),
+            offset: Offset(0, (1 - t) * 14),
             child: Transform(
               alignment: Alignment.center,
               transform: matrix,
@@ -279,8 +279,8 @@ class _Tilt3DCardState extends State<Tilt3DCard> {
       child: GestureDetector(
         onPanUpdate: (d) {
           setState(() {
-            _ry = (_ry + d.delta.dx * 0.006).clamp(-0.18, 0.18);
-            _rx = (_rx - d.delta.dy * 0.006).clamp(-0.18, 0.18);
+            _ry = (_ry + d.delta.dx * 0.004).clamp(-0.12, 0.12);
+            _rx = (_rx - d.delta.dy * 0.004).clamp(-0.12, 0.12);
           });
         },
         onPanEnd: (_) => setState(() {
@@ -314,9 +314,9 @@ class _SplashGateState extends State<SplashGate>
     MotionBlurController.load();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1100),
+      duration: const Duration(milliseconds: 900),
     )..forward();
-    Future.delayed(const Duration(milliseconds: 1300), () {
+    Future.delayed(const Duration(milliseconds: 1050), () {
       if (mounted) setState(() => _done = true);
     });
   }
@@ -341,45 +341,32 @@ class _SplashGateState extends State<SplashGate>
           animation: _ctrl,
           builder: (_, __) {
             final t = Curves.easeOutBack.transform(_ctrl.value);
-            final mat = Matrix4.identity()
-              ..setEntry(3, 2, 0.0015)
-              ..rotateY((1 - _ctrl.value) * 1.2);
             return Opacity(
               opacity: _ctrl.value,
               child: Transform.scale(
-                scale: 0.75 + 0.25 * t,
-                child: Transform(
-                  alignment: Alignment.center,
-                  transform: mat,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 100,
-                        height: 100,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(30),
-                          gradient: const LinearGradient(
-                            colors: [Color(0xFFF59E0B), Color(0xFFB45309)],
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.amber.withOpacity(0.45),
-                              blurRadius: 34,
-                            ),
-                          ],
+                scale: 0.8 + 0.2 * t,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 92,
+                      height: 92,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(26),
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFF59E0B), Color(0xFFB45309)],
                         ),
-                        child: const Icon(Icons.handyman_rounded,
-                            size: 54, color: Colors.black),
                       ),
-                      const SizedBox(height: 18),
-                      const Text(kFirmName,
-                          style: TextStyle(
-                              fontSize: 24, fontWeight: FontWeight.w800)),
-                      const Text('Industrial Ledger & Billing',
-                          style: TextStyle(color: Colors.amber)),
-                    ],
-                  ),
+                      child: const Icon(Icons.handyman_rounded,
+                          size: 48, color: Colors.black),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(kFirmName,
+                        style: TextStyle(
+                            fontSize: 22, fontWeight: FontWeight.w800)),
+                    const Text('Counter-First Billing & Ledger',
+                        style: TextStyle(color: Colors.amber)),
+                  ],
                 ),
               ),
             );
@@ -451,39 +438,37 @@ class _LoginScreenState extends State<LoginScreen> {
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(20),
-          child: Tilt3DCard(
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(kFirmName,
-                        style: TextStyle(
-                            fontSize: 22, fontWeight: FontWeight.bold)),
-                    const Text('Secure Vault Sign-In',
-                        style: TextStyle(color: Colors.amber)),
-                    const SizedBox(height: 16),
-                    if (_error != null)
-                      Text(_error!,
-                          style: const TextStyle(color: Colors.redAccent)),
-                    TextField(
-                        controller: _emailCtrl,
-                        decoration: const InputDecoration(labelText: 'Email')),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _passCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(labelText: 'Password'),
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      onPressed: _loading ? null : _signIn,
-                      child: Text(_loading ? 'Verifying...' : 'Unlock Vault'),
-                    ),
-                  ],
-                ),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(kFirmName,
+                      style:
+                          TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                  const Text('Secure Vault Sign-In',
+                      style: TextStyle(color: Colors.amber)),
+                  const SizedBox(height: 16),
+                  if (_error != null)
+                    Text(_error!,
+                        style: const TextStyle(color: Colors.redAccent)),
+                  TextField(
+                      controller: _emailCtrl,
+                      decoration: const InputDecoration(labelText: 'Email')),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _passCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Password'),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    onPressed: _loading ? null : _signIn,
+                    child: Text(_loading ? 'Verifying...' : 'Unlock Vault'),
+                  ),
+                ],
               ),
             ),
           ),
@@ -884,14 +869,14 @@ pw.Widget _invoiceSlip(
   final billNo = inv['billNo']?.toString() ?? 'SPT-0001';
   final cancelled = BusinessData.isCancelled(inv);
 
-  final double titleSize = compact ? 22 : 34;
-  final double pad = compact ? 10 : 18;
-  final double cellPad = compact ? 4 : 8;
+  final double titleSize = compact ? 18 : 30;
+  final double pad = compact ? 8 : 16;
+  final double cellPad = compact ? 3 : 6;
 
   return pw.Container(
     padding: pw.EdgeInsets.all(pad),
     decoration: pw.BoxDecoration(
-      border: pw.Border.all(color: PdfColors.grey400, width: 0.7),
+      border: pw.Border.all(color: PdfColors.grey500, width: 0.7),
     ),
     child: pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -908,7 +893,7 @@ pw.Widget _invoiceSlip(
                         fontSize: titleSize, fontWeight: pw.FontWeight.bold)),
                 pw.Text(copyTag,
                     style: pw.TextStyle(
-                        fontSize: compact ? 8 : 9.5,
+                        fontSize: compact ? 7.5 : 9.5,
                         fontWeight: pw.FontWeight.bold,
                         color: PdfColors.grey700)),
               ],
@@ -917,16 +902,16 @@ pw.Widget _invoiceSlip(
               crossAxisAlignment: pw.CrossAxisAlignment.end,
               children: [
                 pw.Text(topDate,
-                    style: pw.TextStyle(fontSize: compact ? 8.5 : 10)),
+                    style: pw.TextStyle(fontSize: compact ? 8 : 10)),
                 pw.Text('Invoice No. $billNo',
                     style: pw.TextStyle(
-                        fontSize: compact ? 8.5 : 10,
+                        fontSize: compact ? 8 : 10,
                         fontStyle: pw.FontStyle.italic)),
               ],
             ),
           ],
         ),
-        pw.SizedBox(height: compact ? 8 : 16),
+        pw.SizedBox(height: compact ? 5 : 14),
         pw.Row(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
@@ -934,52 +919,48 @@ pw.Widget _invoiceSlip(
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text('Seller Name',
-                      style: pw.TextStyle(
-                          fontSize: compact ? 9 : 11,
-                          fontWeight: pw.FontWeight.bold)),
                   pw.Text(kFirmName,
-                      style: pw.TextStyle(fontSize: compact ? 8.5 : 10)),
+                      style: pw.TextStyle(
+                          fontSize: compact ? 8.5 : 11,
+                          fontWeight: pw.FontWeight.bold)),
                   pw.Text(kFirmAddress,
-                      style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
+                      style: pw.TextStyle(fontSize: compact ? 7.5 : 9.5)),
                   pw.Text(kFirmPhones,
-                      style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
+                      style: pw.TextStyle(fontSize: compact ? 7.5 : 9.5)),
                 ],
               ),
             ),
-            pw.SizedBox(width: 12),
+            pw.SizedBox(width: 10),
             pw.Expanded(
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text('Bill To',
+                  pw.Text('Bill To: ${inv['partyName'] ?? ''}',
                       style: pw.TextStyle(
-                          fontSize: compact ? 9 : 11,
+                          fontSize: compact ? 8.5 : 10.5,
                           fontWeight: pw.FontWeight.bold)),
-                  pw.Text(inv['partyName']?.toString() ?? '',
-                      style: pw.TextStyle(fontSize: compact ? 8.5 : 10)),
                   if ((inv['partyPhone']?.toString() ?? '').isNotEmpty)
-                    pw.Text(inv['partyPhone'].toString(),
-                        style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
+                    pw.Text('Ph: ${inv['partyPhone']}',
+                        style: pw.TextStyle(fontSize: compact ? 7.5 : 9.5)),
                   if ((inv['biltyNo']?.toString() ?? '').isNotEmpty)
                     pw.Text('LR: ${inv['biltyNo']}',
-                        style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
+                        style: pw.TextStyle(fontSize: compact ? 7.5 : 9.5)),
                 ],
               ),
             ),
           ],
         ),
-        pw.SizedBox(height: compact ? 6 : 12),
+        pw.SizedBox(height: compact ? 4 : 10),
         pw.Text(
-            'Invoice #: $billNo   |   Date: $displayDate   |   Due: $displayDueDate',
-            style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
-        pw.SizedBox(height: compact ? 6 : 10),
+            'Bill #: $billNo  |  Date: $displayDate  |  Due: $displayDueDate',
+            style: pw.TextStyle(fontSize: compact ? 7.5 : 9.5)),
+        pw.SizedBox(height: compact ? 4 : 8),
         pw.Container(
           padding: pw.EdgeInsets.symmetric(vertical: cellPad),
           decoration: const pw.BoxDecoration(
             border: pw.Border(
-              top: pw.BorderSide(color: PdfColors.black, width: 1),
-              bottom: pw.BorderSide(color: PdfColors.black, width: 1),
+              top: pw.BorderSide(color: PdfColors.black, width: 0.9),
+              bottom: pw.BorderSide(color: PdfColors.black, width: 0.9),
             ),
           ),
           child: pw.Row(
@@ -988,28 +969,28 @@ pw.Widget _invoiceSlip(
                   flex: 5,
                   child: pw.Text('DESCRIPTION',
                       style: pw.TextStyle(
-                          fontSize: compact ? 8 : 9.5,
+                          fontSize: compact ? 7.5 : 9.5,
                           fontWeight: pw.FontWeight.bold))),
               pw.Expanded(
                   flex: 2,
                   child: pw.Text('QTY',
                       textAlign: pw.TextAlign.center,
                       style: pw.TextStyle(
-                          fontSize: compact ? 8 : 9.5,
+                          fontSize: compact ? 7.5 : 9.5,
                           fontWeight: pw.FontWeight.bold))),
               pw.Expanded(
                   flex: 2,
                   child: pw.Text('RATE',
                       textAlign: pw.TextAlign.center,
                       style: pw.TextStyle(
-                          fontSize: compact ? 8 : 9.5,
+                          fontSize: compact ? 7.5 : 9.5,
                           fontWeight: pw.FontWeight.bold))),
               pw.Expanded(
                   flex: 2,
                   child: pw.Text('AMOUNT',
                       textAlign: pw.TextAlign.right,
                       style: pw.TextStyle(
-                          fontSize: compact ? 8 : 9.5,
+                          fontSize: compact ? 7.5 : 9.5,
                           fontWeight: pw.FontWeight.bold))),
             ],
           ),
@@ -1017,9 +998,8 @@ pw.Widget _invoiceSlip(
         ...items.asMap().entries.map((entry) {
           final idx = entry.key + 1;
           final e = entry.value;
-          final hsn = (e['hsn']?.toString() ?? '').isEmpty
-              ? ''
-              : ' [${e['hsn']}]';
+          final hsn =
+              (e['hsn']?.toString() ?? '').isEmpty ? '' : ' [${e['hsn']}]';
           return pw.Padding(
             padding: pw.EdgeInsets.symmetric(vertical: cellPad),
             child: pw.Row(
@@ -1027,31 +1007,32 @@ pw.Widget _invoiceSlip(
                 pw.Expanded(
                     flex: 5,
                     child: pw.Text('$idx. ${e['name'] ?? ''}$hsn',
-                        style: pw.TextStyle(fontSize: compact ? 8.5 : 10))),
+                        style: pw.TextStyle(fontSize: compact ? 7.8 : 9.8))),
                 pw.Expanded(
                     flex: 2,
                     child: pw.Text('${e['qty']}',
                         textAlign: pw.TextAlign.center,
-                        style: pw.TextStyle(fontSize: compact ? 8.5 : 10))),
+                        style: pw.TextStyle(fontSize: compact ? 7.8 : 9.8))),
                 pw.Expanded(
                     flex: 2,
                     child: pw.Text(fmtPdfRs((e['rate'] as num?) ?? 0),
                         textAlign: pw.TextAlign.center,
-                        style: pw.TextStyle(fontSize: compact ? 8.5 : 10))),
+                        style: pw.TextStyle(fontSize: compact ? 7.8 : 9.8))),
                 pw.Expanded(
                     flex: 2,
                     child: pw.Text(fmtPdfRs((e['amount'] as num?) ?? 0),
                         textAlign: pw.TextAlign.right,
-                        style: pw.TextStyle(fontSize: compact ? 8.5 : 10))),
+                        style: pw.TextStyle(fontSize: compact ? 7.8 : 9.8))),
               ],
             ),
           );
         }),
-        pw.Divider(color: PdfColors.black, thickness: 1),
+        pw.Spacer(),
+        pw.Divider(color: PdfColors.black, thickness: 0.9),
         pw.Align(
           alignment: pw.Alignment.centerRight,
           child: pw.SizedBox(
-            width: compact ? 195 : 240,
+            width: compact ? 180 : 230,
             child: pw.Column(
               children: [
                 if (discount > 0)
@@ -1059,9 +1040,9 @@ pw.Widget _invoiceSlip(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
                       pw.Text('DISCOUNT',
-                          style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
+                          style: pw.TextStyle(fontSize: compact ? 7.5 : 9)),
                       pw.Text('-${fmtPdfRs(discount)}',
-                          style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
+                          style: pw.TextStyle(fontSize: compact ? 7.5 : 9)),
                     ],
                   ),
                 if (transport > 0)
@@ -1069,9 +1050,9 @@ pw.Widget _invoiceSlip(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
                       pw.Text('TRANSPORT',
-                          style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
+                          style: pw.TextStyle(fontSize: compact ? 7.5 : 9)),
                       pw.Text(fmtPdfRs(transport),
-                          style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
+                          style: pw.TextStyle(fontSize: compact ? 7.5 : 9)),
                     ],
                   ),
                 if (roundOff != 0)
@@ -1079,21 +1060,21 @@ pw.Widget _invoiceSlip(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
                       pw.Text('ROUND OFF',
-                          style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
+                          style: pw.TextStyle(fontSize: compact ? 7.5 : 9)),
                       pw.Text(fmtPdfRs(roundOff),
-                          style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
+                          style: pw.TextStyle(fontSize: compact ? 7.5 : 9)),
                     ],
                   ),
                 pw.Row(
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
-                    pw.Text('SUBTOTAL',
+                    pw.Text('BILL TOTAL',
                         style: pw.TextStyle(
-                            fontSize: compact ? 8.5 : 10,
+                            fontSize: compact ? 8 : 10,
                             fontWeight: pw.FontWeight.bold)),
                     pw.Text(fmtPdfRs(billTotal),
                         style: pw.TextStyle(
-                            fontSize: compact ? 8.5 : 10,
+                            fontSize: compact ? 8 : 10,
                             fontWeight: pw.FontWeight.bold)),
                   ],
                 ),
@@ -1102,9 +1083,9 @@ pw.Widget _invoiceSlip(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
                       pw.Text('PREVIOUS DUE',
-                          style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
+                          style: pw.TextStyle(fontSize: compact ? 7.5 : 9)),
                       pw.Text(fmtPdfRs(prevDue),
-                          style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
+                          style: pw.TextStyle(fontSize: compact ? 7.5 : 9)),
                     ],
                   ),
                   pw.Row(
@@ -1112,11 +1093,11 @@ pw.Widget _invoiceSlip(
                     children: [
                       pw.Text('NET PAYABLE',
                           style: pw.TextStyle(
-                              fontSize: compact ? 9 : 11,
+                              fontSize: compact ? 8.5 : 10.5,
                               fontWeight: pw.FontWeight.bold)),
                       pw.Text(fmtPdfRs(netPayable),
                           style: pw.TextStyle(
-                              fontSize: compact ? 9 : 11,
+                              fontSize: compact ? 8.5 : 10.5,
                               fontWeight: pw.FontWeight.bold)),
                     ],
                   ),
@@ -1139,23 +1120,29 @@ Future<Uint8List> buildInvoicePdfBytes(
     doc.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(20),
+        margin: const pw.EdgeInsets.all(14),
         build: (_) => pw.Column(
           children: [
             pw.Expanded(
-              child: _invoiceSlip(inv,
-                  copyTag: 'ORIGINAL FOR OFFICE', compact: true),
+              child: _invoiceSlip(
+                inv,
+                copyTag: 'ORIGINAL FOR OFFICE (A5)',
+                compact: true,
+              ),
             ),
             pw.Padding(
               padding: const pw.EdgeInsets.symmetric(vertical: 6),
               child: pw.Text(
-                '- - - - - - - - - - - - - - CUT HERE (DUPLICATE FOR PARTY) - - - - - - - - - - - - - -',
-                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+                '- - - - - - - - - - - - - - - CUT HERE (2× A5 ON A4) - - - - - - - - - - - - - - -',
+                style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey600),
               ),
             ),
             pw.Expanded(
-              child: _invoiceSlip(inv,
-                  copyTag: 'DUPLICATE FOR PARTY', compact: true),
+              child: _invoiceSlip(
+                inv,
+                copyTag: 'DUPLICATE FOR PARTY (A5)',
+                compact: true,
+              ),
             ),
           ],
         ),
@@ -1166,10 +1153,11 @@ Future<Uint8List> buildInvoicePdfBytes(
     doc.addPage(
       pw.Page(
         pageFormat: format.pageFormat,
-        margin: pw.EdgeInsets.all(format == PrintFormat.thermal80 ? 8 : 28),
+        margin: pw.EdgeInsets.all(format == PrintFormat.thermal80 ? 8 : 24),
         build: (_) => _invoiceSlip(
           inv,
-          copyTag: format == PrintFormat.thermal80 ? 'THERMAL COPY' : 'ORIGINAL',
+          copyTag:
+              format == PrintFormat.thermal80 ? 'THERMAL COPY' : 'ORIGINAL',
           compact: compact,
         ),
       ),
@@ -1196,7 +1184,7 @@ Future<void> openInvoicePreviewDialog(BuildContext context, JsonMap inv) async {
                     child: DropdownButtonFormField<PrintFormat>(
                       value: selected,
                       decoration: const InputDecoration(
-                        labelText: 'Paper / Print Format',
+                        labelText: 'Print Format',
                         isDense: true,
                       ),
                       items: PrintFormat.values
@@ -1377,7 +1365,8 @@ class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
   bool _saving = false;
   String? _lastNotifiedDay;
-  final String _deviceId = 'dev_${DateTime.now().millisecondsSinceEpoch % 100000}';
+  final String _deviceId =
+      'dev_${DateTime.now().millisecondsSinceEpoch % 100000}';
   final _docRef = FirebaseFirestore.instance.doc(kDocPath);
 
   void _toastUndo(String label, BusinessData previous) {
@@ -1458,6 +1447,76 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  void _showMoreSheet(BuildContext context, BusinessData data) {
+    showModalBottomSheet(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: Icon(widget.themeMode == ThemeMode.dark
+                  ? Icons.light_mode_rounded
+                  : Icons.dark_mode_rounded),
+              title: const Text('Toggle Light / Dark Theme'),
+              onTap: () {
+                Navigator.pop(context);
+                widget.onToggleTheme();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.request_quote_outlined),
+              title: const Text('Quotations / Drafts'),
+              onTap: () {
+                Navigator.pop(context);
+                _showQuotationsSheet(context, data);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.nights_stay_rounded),
+              title: const Text('Daily Closing & GST-Free Summary'),
+              onTap: () {
+                Navigator.pop(context);
+                _showClosingSheet(context, data);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.download_for_offline_rounded),
+              title: const Text('Export JSON Backup'),
+              onTap: () {
+                Navigator.pop(context);
+                _shareJsonBackup(data);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.restore_rounded),
+              title: const Text('Restore JSON Backup'),
+              onTap: () {
+                Navigator.pop(context);
+                _restoreJsonDialog(context, data);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.settings_backup_restore_rounded),
+              title: const Text('Reset Invoice Number'),
+              onTap: () {
+                Navigator.pop(context);
+                _resetInvoiceSeqDialog(context, data);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.logout_rounded, color: Colors.redAccent),
+              title: const Text('Sign Out'),
+              onTap: () {
+                Navigator.pop(context);
+                FirebaseAuth.instance.signOut();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final currentUser = FirebaseAuth.instance.currentUser;
@@ -1514,6 +1573,9 @@ class _HomeShellState extends State<HomeShell> {
             onCancelInvoice: cancelInvoice,
             onEditInvoice: (oldInv) =>
                 _editInvoiceMultiDialog(context, data, oldInv),
+            onOpenNewBill: () => _openCreateInvoiceSheet(context, data),
+            onOpenClosing: () => _showClosingSheet(context, data),
+            onGoTab: (i) => setState(() => _tab = i),
           ),
           StockTab(
             data: data,
@@ -1534,46 +1596,14 @@ class _HomeShellState extends State<HomeShell> {
             title: Text(_saving ? '$kFirmName (Saving...)' : kFirmName),
             actions: [
               IconButton(
-                icon: Icon(widget.themeMode == ThemeMode.dark
-                    ? Icons.light_mode_rounded
-                    : Icons.dark_mode_rounded),
-                tooltip: 'Toggle Theme',
-                onPressed: widget.onToggleTheme,
-              ),
-              IconButton(
-                icon: const Icon(Icons.request_quote_outlined),
-                tooltip: 'Quotations / Drafts',
-                onPressed: () => _showQuotationsSheet(context, data),
-              ),
-              IconButton(
-                icon: const Icon(Icons.restore_rounded),
-                tooltip: 'Restore JSON Backup',
-                onPressed: () => _restoreJsonDialog(context, data),
-              ),
-              IconButton(
-                icon: const Icon(Icons.download_for_offline_rounded),
-                tooltip: 'Export JSON Backup',
-                onPressed: () => _shareJsonBackup(data),
-              ),
-              IconButton(
-                icon: const Icon(Icons.nights_stay_rounded),
-                tooltip: 'Closing Summary',
-                onPressed: () => _showClosingSheet(context, data),
-              ),
-              IconButton(
-                icon: const Icon(Icons.settings_backup_restore_rounded),
-                tooltip: 'Reset Invoice Number',
-                onPressed: () => _resetInvoiceSeqDialog(context, data),
-              ),
-              IconButton(
-                icon: const Icon(Icons.logout_rounded),
-                tooltip: 'Sign Out',
-                onPressed: () => FirebaseAuth.instance.signOut(),
+                icon: const Icon(Icons.more_vert_rounded),
+                tooltip: 'More Tools',
+                onPressed: () => _showMoreSheet(context, data),
               ),
             ],
           ),
           body: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 360),
+            duration: const Duration(milliseconds: 300),
             switchInCurve: Curves.easeOutCubic,
             transitionBuilder: (child, anim) => MotionBlurTransition(
               animation: anim,
@@ -1585,7 +1615,7 @@ class _HomeShellState extends State<HomeShell> {
             onPressed:
                 _saving ? null : () => _openCreateInvoiceSheet(context, data),
             icon: const Icon(Icons.receipt_long),
-            label: const Text('New Invoice'),
+            label: const Text('New Bill'),
           ),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,
@@ -1777,8 +1807,12 @@ class _HomeShellState extends State<HomeShell> {
     );
     if (ok != true) return;
 
+    final cleanItems =
+        items.where((it) => ((it['qty'] as num?)?.toInt() ?? 0) > 0).toList();
+    if (cleanItems.isEmpty) return;
+
     final newQtyById = <String, int>{};
-    for (final it in items) {
+    for (final it in cleanItems) {
       final id = it['itemId']?.toString() ?? '';
       newQtyById[id] =
           (newQtyById[id] ?? 0) + ((it['qty'] as num?)?.toInt() ?? 0);
@@ -1792,7 +1826,7 @@ class _HomeShellState extends State<HomeShell> {
       return {...s, 'qty': (cur - delta).clamp(0, 999999)};
     }).toList();
 
-    final rawSum = items.fold<double>(
+    final rawSum = cleanItems.fold<double>(
         0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
     final discount = double.tryParse(discCtrl.text.trim()) ?? 0;
     final transport = double.tryParse(transCtrl.text.trim()) ?? 0;
@@ -1807,7 +1841,7 @@ class _HomeShellState extends State<HomeShell> {
       'date':
           dateCtrl.text.trim().isEmpty ? oldInv['date'] : dateCtrl.text.trim(),
       'biltyNo': biltyCtrl.text.trim(),
-      'items': items,
+      'items': cleanItems,
       'discount': discount,
       'transport': transport,
       'roundOff': roundOff,
@@ -1978,14 +2012,14 @@ class _HomeShellState extends State<HomeShell> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Invoice #SPT-${d.nextInvoiceSeq}',
+                      Text('Bill #SPT-${d.nextInvoiceSeq}',
                           style: const TextStyle(
                               fontSize: 18, fontWeight: FontWeight.bold)),
                       TextButton.icon(
                         onPressed: () =>
                             openInvoicePreviewDialog(ctx, buildDraftInvoice()),
                         icon: const Icon(Icons.preview_rounded),
-                        label: const Text('Preview'),
+                        label: const Text('2× A5 Preview'),
                       ),
                     ],
                   ),
@@ -2023,13 +2057,13 @@ class _HomeShellState extends State<HomeShell> {
                   TextField(
                     controller: partySearchCtrl,
                     decoration: InputDecoration(
-                      labelText: 'Search Party: ${partyObj['name']}',
+                      labelText: 'Party: ${partyObj['name']}',
                       prefixIcon: const Icon(Icons.person_search),
                     ),
                     onChanged: (_) => setLocal(() {}),
                   ),
                   SizedBox(
-                    height: 64,
+                    height: 60,
                     child: ListView.builder(
                       itemCount: partyMatches.length,
                       itemBuilder: (_, i) {
@@ -2068,13 +2102,13 @@ class _HomeShellState extends State<HomeShell> {
                   TextField(
                     controller: searchCtrl,
                     decoration: const InputDecoration(
-                      labelText: 'Search Item by Name',
+                      labelText: 'Search Item to Add',
                       prefixIcon: Icon(Icons.search),
                     ),
                     onChanged: (_) => setLocal(() {}),
                   ),
                   SizedBox(
-                    height: 92,
+                    height: 88,
                     child: ListView.builder(
                       itemCount: matches.length,
                       itemBuilder: (_, i) {
@@ -2194,6 +2228,25 @@ class _HomeShellState extends State<HomeShell> {
                           onPressed: (draftItems.isEmpty || _saving)
                               ? null
                               : () async {
+                                  final cleanItems = draftItems
+                                      .where((it) =>
+                                          ((it['qty'] as num?)?.toInt() ?? 0) >
+                                          0)
+                                      .toList();
+                                  if (cleanItems.isEmpty) return;
+
+                                  final cleanSum = cleanItems.fold<double>(
+                                      0,
+                                      (s, e) =>
+                                          s +
+                                          ((e['amount'] as num?)?.toDouble() ??
+                                              0));
+                                  final cleanBefore =
+                                      (cleanSum - discount + transport)
+                                          .clamp(0.0, double.infinity);
+                                  final cleanTotal = cleanBefore.roundToDouble();
+                                  final cleanRound = cleanTotal - cleanBefore;
+
                                   final billNo =
                                       'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}';
                                   final inv = <String, dynamic>{
@@ -2207,22 +2260,23 @@ class _HomeShellState extends State<HomeShell> {
                                     'partyPhone':
                                         partyObj['phone']?.toString() ?? '',
                                     'date': billDate,
-                                    'items': draftItems,
+                                    'items': cleanItems,
                                     'discount': discount,
                                     'transport': transport,
-                                    'roundOff': roundOff,
-                                    'grandTotal': billTotal,
+                                    'roundOff': cleanRound,
+                                    'grandTotal': cleanTotal,
                                     'previousBalance': prevBalance,
-                                    'netPayable': netPayable,
+                                    'netPayable': cleanTotal + prevBalance,
                                   };
 
                                   final updatedStock = d.stock.map((s) {
-                                    final sold = draftItems.firstWhere(
+                                    final sold = cleanItems.firstWhere(
                                       (e) => e['itemId'] == s['id'],
                                       orElse: () => const {},
                                     );
                                     if (sold.isEmpty) return s;
-                                    final cur = (s['qty'] as num?)?.toInt() ?? 0;
+                                    final cur =
+                                        (s['qty'] as num?)?.toInt() ?? 0;
                                     final used =
                                         (sold['qty'] as num?)?.toInt() ?? 0;
                                     return {
@@ -2233,7 +2287,7 @@ class _HomeShellState extends State<HomeShell> {
 
                                   final updatedRates = Map<String, JsonMap>.from(
                                       d.partyLastRates);
-                                  for (final it in draftItems) {
+                                  for (final it in cleanItems) {
                                     updatedRates['${partyId}_${it['itemId']}'] =
                                         {'rate': it['rate']};
                                   }
@@ -2249,8 +2303,8 @@ class _HomeShellState extends State<HomeShell> {
                                     await openInvoicePreviewDialog(context, inv);
                                   }
                                 },
-                          icon: const Icon(Icons.save_alt),
-                          label: const Text('Save & Preview'),
+                          icon: const Icon(Icons.print_rounded),
+                          label: const Text('Save & Print 2× A5'),
                         ),
                       ),
                     ],
@@ -2348,12 +2402,18 @@ class DashboardTab extends StatefulWidget {
   final Future<void> Function(BusinessData) onSave;
   final Future<void> Function(JsonMap, String) onCancelInvoice;
   final Future<void> Function(JsonMap) onEditInvoice;
+  final VoidCallback onOpenNewBill;
+  final VoidCallback onOpenClosing;
+  final ValueChanged<int> onGoTab;
   const DashboardTab({
     super.key,
     required this.data,
     required this.onSave,
     required this.onCancelInvoice,
     required this.onEditInvoice,
+    required this.onOpenNewBill,
+    required this.onOpenClosing,
+    required this.onGoTab,
   });
 
   @override
@@ -2364,6 +2424,38 @@ class _DashboardTabState extends State<DashboardTab> {
   String _search = '';
   String _statusFilter = 'all';
   DateTimeRange? _range;
+  bool _showAnalytics = false;
+
+  Widget _kpiCard(String title, String value, String sub, Color accent,
+      {VoidCallback? onTap}) {
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                const SizedBox(height: 4),
+                Text(value,
+                    style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        color: accent)),
+                const SizedBox(height: 2),
+                Text(sub, style: const TextStyle(fontSize: 11)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2372,6 +2464,8 @@ class _DashboardTabState extends State<DashboardTab> {
     final todayBills = data.invoices
         .where((i) => !BusinessData.isCancelled(i) && i['date'] == today)
         .toList();
+    final todaySales = todayBills.fold<double>(
+        0, (s, i) => s + ((i['grandTotal'] as num?)?.toDouble() ?? 0));
     final mKey = data.currentMonthKey;
     final pKey = data.prevMonthKey;
     final salesTarget = data.salesTargetForMonth(mKey);
@@ -2381,21 +2475,15 @@ class _DashboardTabState extends State<DashboardTab> {
     final prevSales = data.monthSales(pKey);
     final overdue = data.overdueInvoices21Days();
 
-    final stockUnits = data.stock
-        .fold<int>(0, (s, item) => s + ((item['qty'] as num?)?.toInt() ?? 0));
+    final lowCount = data.stock
+        .where((s) => ((s['qty'] as num?)?.toInt() ?? 0) <= kLowStockThreshold)
+        .length;
     final stockValue = data.stock.fold<double>(
       0,
       (s, item) =>
           s +
           (((item['qty'] as num?)?.toInt() ?? 0) *
               ((item['rate'] as num?)?.toDouble() ?? 0)),
-    );
-    final stockCost = data.stock.fold<double>(
-      0,
-      (s, item) =>
-          s +
-          (((item['qty'] as num?)?.toInt() ?? 0) *
-              ((item['cost'] as num?)?.toDouble() ?? 0)),
     );
 
     final diffPct =
@@ -2408,16 +2496,6 @@ class _DashboardTabState extends State<DashboardTab> {
         return s + (b > 0 ? b : 0);
       },
     );
-
-    final buyerTotals = <String, double>{};
-    for (final inv in data.invoices) {
-      if (BusinessData.isCancelled(inv)) continue;
-      final name = inv['partyName']?.toString() ?? 'Party';
-      buyerTotals[name] = (buyerTotals[name] ?? 0) +
-          ((inv['grandTotal'] as num?)?.toDouble() ?? 0);
-    }
-    final topBuyers = buyerTotals.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
 
     final q = _search.trim().toLowerCase();
     final filteredBills = data.invoices.where((inv) {
@@ -2440,180 +2518,138 @@ class _DashboardTabState extends State<DashboardTab> {
     }).toList();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 96),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 96),
       children: [
         if (overdue.isNotEmpty)
-          Tilt3DCard(
-            index: 0,
-            child: Card(
-              color: const Color(0xFF451216),
-              child: ListTile(
-                leading:
-                    const Icon(Icons.warning_amber_rounded, color: Colors.amber),
-                title: Text('${overdue.length} Invoice(s) Overdue 21+ Days'),
-                subtitle: Text(overdue
-                    .take(2)
-                    .map((e) => '${e['partyName']} (${e['billNo']})')
-                    .join(', ')),
-              ),
+          Card(
+            color: const Color(0xFF451216),
+            margin: const EdgeInsets.only(bottom: 10),
+            child: ListTile(
+              dense: true,
+              leading:
+                  const Icon(Icons.warning_amber_rounded, color: Colors.amber),
+              title: Text('${overdue.length} Bill(s) Overdue 21+ Days'),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+              onTap: () => widget.onGoTab(3),
             ),
           ),
-        Tilt3DCard(
-          index: 1,
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Stock & Balance Summary',
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 16)),
-                      Text('Units: $stockUnits | Value: ${fmtINR(stockValue)}'),
-                      Text('Est. Cost: ${fmtINR(stockCost)}'),
-                      Text('Total Pending: ${fmtINR(totalPending)}',
-                          style: const TextStyle(color: Colors.amber)),
-                    ],
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      const Text('Today Bills'),
-                      Text('${todayBills.length}',
-                          style: const TextStyle(
-                              fontSize: 26, fontWeight: FontWeight.w800)),
-                    ],
-                  ),
-                ],
+        // 2×2 KPI Grid
+        Row(
+          children: [
+            _kpiCard('Pending Receivable', fmtINR(totalPending), 'Tap to collect',
+                Colors.amber,
+                onTap: () => widget.onGoTab(3)),
+            const SizedBox(width: 8),
+            _kpiCard('Today Sales', fmtINR(todaySales),
+                '${todayBills.length} bill(s)', Colors.lightBlueAccent),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            _kpiCard('Month Net ($mKey)', fmtINR(salesDone),
+                'MoM ${diffPct >= 0 ? '+' : ''}${diffPct.toStringAsFixed(0)}%',
+                Colors.greenAccent),
+            const SizedBox(width: 8),
+            _kpiCard('Stock Value', fmtINR(stockValue), '$lowCount low stock',
+                lowCount > 0 ? Colors.orangeAccent : Colors.white,
+                onTap: () => widget.onGoTab(1)),
+          ],
+        ),
+        const SizedBox(height: 10),
+        // One-row Quick Actions
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              ActionChip(
+                avatar: const Icon(Icons.add_box_outlined, size: 18),
+                label: const Text('New Bill'),
+                onPressed: widget.onOpenNewBill,
               ),
-            ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.payments_outlined, size: 18),
+                label: const Text('Collect'),
+                onPressed: () => widget.onGoTab(3),
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.inventory_2_outlined, size: 18),
+                label: Text('Low Stock ($lowCount)'),
+                onPressed: () => widget.onGoTab(1),
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.nights_stay_outlined, size: 18),
+                label: const Text('Closing'),
+                onPressed: widget.onOpenClosing,
+              ),
+            ],
           ),
         ),
-        Tilt3DCard(
-          index: 2,
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('Targets ($mKey)',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 16)),
-                      TextButton.icon(
-                        onPressed: () =>
-                            _editTargets(context, mKey, salesTarget, colTarget),
-                        icon: const Icon(Icons.edit, size: 16),
-                        label: const Text('Edit'),
-                      ),
-                    ],
-                  ),
-                  Text(
-                      'Sales Left: ${fmtINR((salesTarget - salesDone).clamp(0, double.infinity))} / ${fmtINR(salesTarget)}'),
-                  LinearProgressIndicator(
-                      value: salesTarget == 0
-                          ? 0
-                          : (salesDone / salesTarget).clamp(0, 1)),
-                  const SizedBox(height: 10),
-                  Text(
-                      'Collection Left: ${fmtINR((colTarget - colDone).clamp(0, double.infinity))} / ${fmtINR(colTarget)}'),
-                  LinearProgressIndicator(
-                      value: colTarget == 0
-                          ? 0
-                          : (colDone / colTarget).clamp(0, 1)),
-                ],
+        const SizedBox(height: 6),
+        // Collapsible Targets & MoM
+        Card(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: [
+              ListTile(
+                dense: true,
+                title: const Text('Targets & MoM Analytics',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(
+                    'Sales ${(salesTarget == 0 ? 0 : (salesDone / salesTarget * 100)).clamp(0, 999).toStringAsFixed(0)}% | Collected ${(colTarget == 0 ? 0 : (colDone / colTarget * 100)).clamp(0, 999).toStringAsFixed(0)}%'),
+                trailing: Icon(_showAnalytics
+                    ? Icons.expand_less
+                    : Icons.expand_more),
+                onTap: () => setState(() => _showAnalytics = !_showAnalytics),
               ),
-            ),
-          ),
-        ),
-        Tilt3DCard(
-          index: 3,
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              if (_showAnalytics)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text('Month-over-Month Sales',
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 16)),
-                      Text(
-                        '${diffPct >= 0 ? '+' : ''}${diffPct.toStringAsFixed(1)}%',
-                        style: TextStyle(
-                          color: diffPct >= 0
-                              ? Colors.greenAccent
-                              : Colors.redAccent,
-                          fontWeight: FontWeight.bold,
+                      _BarRow(
+                          label: 'Sales vs Target',
+                          value: salesDone,
+                          max: salesTarget,
+                          color: Colors.amber),
+                      const SizedBox(height: 6),
+                      _BarRow(
+                          label: 'Collection vs Target',
+                          value: colDone,
+                          max: colTarget,
+                          color: Colors.greenAccent),
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () => _editTargets(
+                              context, mKey, salesTarget, colTarget),
+                          icon: const Icon(Icons.edit, size: 16),
+                          label: const Text('Edit Targets'),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  _BarRow(
-                      label: pKey,
-                      value: prevSales,
-                      max: math.max(prevSales, salesDone),
-                      color: Colors.blueGrey),
-                  const SizedBox(height: 8),
-                  _BarRow(
-                      label: mKey,
-                      value: salesDone,
-                      max: math.max(prevSales, salesDone),
-                      color: Colors.amber),
-                ],
-              ),
-            ),
+                ),
+            ],
           ),
         ),
-        if (topBuyers.isNotEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Top Buyers',
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                  ...topBuyers.take(3).map((e) => Text(
-                      '${e.key}: ${fmtINR(e.value)}',
-                      style: const TextStyle(color: Colors.amber))),
-                ],
-              ),
-            ),
-          ),
-        const SizedBox(height: 10),
-        const Text('Invoices (Search, Filter & Edit)',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        TextField(
-          decoration: const InputDecoration(
-            labelText: 'Search Bill No., Party or LR',
-            prefixIcon: Icon(Icons.search),
-          ),
-          onChanged: (v) => setState(() => _search = v),
-        ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
+        // Compact Invoices Feed
         Row(
           children: [
             Expanded(
-              child: SegmentedButton<String>(
-                selected: {_statusFilter},
-                onSelectionChanged: (v) =>
-                    setState(() => _statusFilter = v.first),
-                segments: const [
-                  ButtonSegment(value: 'all', label: Text('All')),
-                  ButtonSegment(value: 'active', label: Text('Active')),
-                  ButtonSegment(value: 'cancelled', label: Text('Cancelled')),
-                ],
+              child: TextField(
+                decoration: const InputDecoration(
+                  labelText: 'Search Bill No., Party or LR',
+                  prefixIcon: Icon(Icons.search),
+                  isDense: true,
+                ),
+                onChanged: (v) => setState(() => _search = v),
               ),
             ),
             IconButton(
@@ -2634,26 +2670,41 @@ class _DashboardTabState extends State<DashboardTab> {
               ),
           ],
         ),
-        ...filteredBills.take(25).map((inv) {
+        const SizedBox(height: 6),
+        SegmentedButton<String>(
+          selected: {_statusFilter},
+          onSelectionChanged: (v) => setState(() => _statusFilter = v.first),
+          segments: const [
+            ButtonSegment(value: 'all', label: Text('All')),
+            ButtonSegment(value: 'active', label: Text('Active')),
+            ButtonSegment(value: 'cancelled', label: Text('Cancelled')),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ...filteredBills.take(30).map((inv) {
           final cancelled = BusinessData.isCancelled(inv);
           return Card(
+            margin: const EdgeInsets.symmetric(vertical: 3),
             child: ListTile(
+              dense: true,
               title: Text(
-                '${inv['billNo']} - ${inv['partyName']}${cancelled ? ' [CANCELLED]' : ''}',
+                '${inv['billNo']} · ${inv['partyName']}',
                 style: TextStyle(
-                    decoration: cancelled ? TextDecoration.lineThrough : null),
+                  fontWeight: FontWeight.w600,
+                  decoration: cancelled ? TextDecoration.lineThrough : null,
+                ),
               ),
               subtitle: Text(
-                  '${inv['date']} | LR: ${inv['biltyNo'] ?? '-'} | ${fmtINR((inv['grandTotal'] as num?) ?? 0)}${cancelled && inv['cancelledAt'] != null ? ' | Cancelled: ${inv['cancelledAt']}' : ''}'),
+                  '${inv['date']} | ${fmtINR((inv['grandTotal'] as num?) ?? 0)}${cancelled ? ' · CANCELLED' : ''}'),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (!cancelled)
                     IconButton(
-                      icon: const Icon(Icons.edit_outlined),
+                      icon: const Icon(Icons.edit_outlined, size: 19),
                       onPressed: () => widget.onEditInvoice(inv),
                     ),
-                  const Icon(Icons.preview_rounded, color: Colors.amber),
+                  const Icon(Icons.print_outlined, color: Colors.amber, size: 20),
                 ],
               ),
               onTap: () => openInvoicePreviewDialog(context, inv),
@@ -2682,7 +2733,8 @@ class _DashboardTabState extends State<DashboardTab> {
                         ),
                       );
                       if (ok == true) {
-                        await widget.onCancelInvoice(inv, reasonCtrl.text.trim());
+                        await widget.onCancelInvoice(
+                            inv, reasonCtrl.text.trim());
                       }
                     },
             ),
@@ -2760,7 +2812,7 @@ class _BarRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           child: LinearProgressIndicator(
             value: ratio,
-            minHeight: 12,
+            minHeight: 10,
             color: color,
             backgroundColor: const Color(0xFF1F2937),
           ),
@@ -2854,6 +2906,7 @@ class _StockTabState extends State<StockTab> {
             decoration: const InputDecoration(
               labelText: 'Search Stock Item by Name',
               prefixIcon: Icon(Icons.search),
+              isDense: true,
             ),
             onChanged: (v) => setState(() => _searchQuery = v),
           ),
@@ -2922,7 +2975,10 @@ class _StockTabState extends State<StockTab> {
               Expanded(
                 child: DropdownButtonFormField<String>(
                   value: _category,
-                  decoration: const InputDecoration(labelText: 'Category'),
+                  decoration: const InputDecoration(
+                    labelText: 'Category',
+                    isDense: true,
+                  ),
                   items: ['All', ...kFixedCategories]
                       .map((c) => DropdownMenuItem(value: c, child: Text(c)))
                       .toList(),
@@ -2979,7 +3035,6 @@ class _StockTabState extends State<StockTab> {
                       Text(fmtINR((s['rate'] as num?) ?? 0)),
                       IconButton(
                         icon: const Icon(Icons.tune),
-                        tooltip: 'Stock Adjustment',
                         onPressed: () => _adjustStockDialog(context, s),
                       ),
                       IconButton(
@@ -3197,6 +3252,7 @@ class _FoldersTabState extends State<FoldersTab> {
                   decoration: const InputDecoration(
                     labelText: 'Search Party Folder or Bilty / LR No.',
                     prefixIcon: Icon(Icons.search),
+                    isDense: true,
                   ),
                   onChanged: (v) => setState(() => _query = v),
                 ),
@@ -3399,7 +3455,6 @@ class _FoldersTabState extends State<FoldersTab> {
                       IconButton(
                         icon: const Icon(Icons.chat_outlined,
                             color: Colors.greenAccent),
-                        tooltip: 'WhatsApp Reminder Link',
                         onPressed: () => showDialog(
                           context: context,
                           builder: (_) => AlertDialog(
@@ -3555,7 +3610,7 @@ class PaymentsTab extends StatefulWidget {
 
 class _PaymentsTabState extends State<PaymentsTab> {
   String _query = '';
-  bool _pendingOnly = false;
+  bool _pendingOnly = true;
 
   @override
   Widget build(BuildContext context) {
@@ -3584,6 +3639,7 @@ class _PaymentsTabState extends State<PaymentsTab> {
             decoration: const InputDecoration(
               labelText: 'Search Party to Check Balance or Collect',
               prefixIcon: Icon(Icons.search),
+              isDense: true,
             ),
             onChanged: (v) => setState(() => _query = v),
           ),
