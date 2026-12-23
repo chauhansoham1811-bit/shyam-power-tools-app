@@ -56,7 +56,14 @@ final NumberFormat _inrFmt = NumberFormat.currency(
   decimalDigits: 0,
 );
 
+final NumberFormat _pdfRsFmt = NumberFormat.currency(
+  locale: 'en_IN',
+  symbol: 'Rs. ',
+  decimalDigits: 0,
+);
+
 String fmtINR(num value) => _inrFmt.format(value);
+String fmtPdfRs(num value) => _pdfRsFmt.format(value);
 
 class NotificationService {
   NotificationService._();
@@ -568,6 +575,8 @@ class BusinessData {
     );
   }
 
+  static bool isCancelled(JsonMap inv) => inv['status'] == 'cancelled';
+
   String get currentMonthKey => DateFormat('yyyy-MM').format(DateTime.now());
 
   String get prevMonthKey {
@@ -584,6 +593,7 @@ class BusinessData {
   double monthSales(String key) {
     double sum = 0;
     for (final inv in invoices) {
+      if (isCancelled(inv)) continue;
       final d = inv['date']?.toString() ?? '';
       if (d.startsWith(key)) {
         sum += (inv['grandTotal'] as num?)?.toDouble() ?? 0;
@@ -606,6 +616,7 @@ class BusinessData {
         parties.firstWhere((e) => e['id'] == partyId, orElse: () => const {});
     double sum = (p['openingBalance'] as num?)?.toDouble() ?? 0;
     for (final inv in invoices) {
+      if (isCancelled(inv)) continue;
       if (inv['partyId'] == partyId) {
         sum += (inv['grandTotal'] as num?)?.toDouble() ?? 0;
       }
@@ -621,6 +632,7 @@ class BusinessData {
   List<JsonMap> overdueInvoices21Days() {
     final now = DateTime.now();
     return invoices.where((inv) {
+      if (isCancelled(inv)) return false;
       final d = DateTime.tryParse(inv['date']?.toString() ?? '');
       if (d == null) return false;
       final days = now.difference(d).inDays;
@@ -650,6 +662,7 @@ pw.Widget _invoiceSlip(
   final displayDueDate = DateFormat('dd-MM-yyyy').format(dueDate);
   final topDate = DateFormat('dd MMM yyyy').format(parsedDate);
   final billNo = inv['billNo']?.toString() ?? 'SPT-0001';
+  final cancelled = BusinessData.isCancelled(inv);
 
   final double titleSize = compact ? 22 : 34;
   final double pad = compact ? 10 : 18;
@@ -670,7 +683,7 @@ pw.Widget _invoiceSlip(
             pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                pw.Text('INVOICE',
+                pw.Text(cancelled ? 'INVOICE (CANCELLED)' : 'INVOICE',
                     style: pw.TextStyle(
                         fontSize: titleSize, fontWeight: pw.FontWeight.bold)),
                 pw.Text(copyTag,
@@ -799,12 +812,12 @@ pw.Widget _invoiceSlip(
                         style: pw.TextStyle(fontSize: compact ? 8.5 : 10))),
                 pw.Expanded(
                     flex: 2,
-                    child: pw.Text(fmtINR((e['rate'] as num?) ?? 0),
+                    child: pw.Text(fmtPdfRs((e['rate'] as num?) ?? 0),
                         textAlign: pw.TextAlign.center,
                         style: pw.TextStyle(fontSize: compact ? 8.5 : 10))),
                 pw.Expanded(
                     flex: 2,
-                    child: pw.Text(fmtINR((e['amount'] as num?) ?? 0),
+                    child: pw.Text(fmtPdfRs((e['amount'] as num?) ?? 0),
                         textAlign: pw.TextAlign.right,
                         style: pw.TextStyle(fontSize: compact ? 8.5 : 10))),
               ],
@@ -815,7 +828,7 @@ pw.Widget _invoiceSlip(
         pw.Align(
           alignment: pw.Alignment.centerRight,
           child: pw.SizedBox(
-            width: compact ? 175 : 220,
+            width: compact ? 185 : 230,
             child: pw.Column(
               children: [
                 pw.Row(
@@ -825,7 +838,7 @@ pw.Widget _invoiceSlip(
                         style: pw.TextStyle(
                             fontSize: compact ? 8.5 : 10,
                             fontWeight: pw.FontWeight.bold)),
-                    pw.Text(fmtINR(billTotal),
+                    pw.Text(fmtPdfRs(billTotal),
                         style: pw.TextStyle(
                             fontSize: compact ? 8.5 : 10,
                             fontWeight: pw.FontWeight.bold)),
@@ -837,7 +850,7 @@ pw.Widget _invoiceSlip(
                     children: [
                       pw.Text('PREVIOUS DUE',
                           style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
-                      pw.Text(fmtINR(prevDue),
+                      pw.Text(fmtPdfRs(prevDue),
                           style: pw.TextStyle(fontSize: compact ? 8 : 9.5)),
                     ],
                   ),
@@ -848,7 +861,7 @@ pw.Widget _invoiceSlip(
                           style: pw.TextStyle(
                               fontSize: compact ? 9 : 11,
                               fontWeight: pw.FontWeight.bold)),
-                      pw.Text(fmtINR(netPayable),
+                      pw.Text(fmtPdfRs(netPayable),
                           style: pw.TextStyle(
                               fontSize: compact ? 9 : 11,
                               fontWeight: pw.FontWeight.bold)),
@@ -998,8 +1011,8 @@ Future<Uint8List> buildStockPdfBytes(
                 '${s['name']}',
                 '${s['category'] ?? 'Tools'}',
                 '$qty',
-                fmtINR(rate),
-                fmtINR(qty * rate),
+                fmtPdfRs(rate),
+                fmtPdfRs(qty * rate),
               ];
             }).toList(),
           ),
@@ -1019,10 +1032,13 @@ Future<Uint8List> buildPartyLedgerPdfBytes(
   final doc = pw.Document();
   final rows = <List<String>>[];
   for (final b in bills) {
+    final tag = BusinessData.isCancelled(b) ? ' [CANCELLED]' : '';
     rows.add([
       '${b['date']}',
-      'Invoice ${b['billNo']} (LR: ${b['biltyNo'] ?? '-'})',
-      fmtINR((b['grandTotal'] as num?) ?? 0),
+      'Invoice ${b['billNo']}$tag (LR: ${b['biltyNo'] ?? '-'})',
+      BusinessData.isCancelled(b)
+          ? '0'
+          : fmtPdfRs((b['grandTotal'] as num?) ?? 0),
       '-',
     ]);
   }
@@ -1031,7 +1047,7 @@ Future<Uint8List> buildPartyLedgerPdfBytes(
       '${p['date']}',
       'Payment ${p['note'] ?? ''}',
       '-',
-      fmtINR((p['amount'] as num?) ?? 0),
+      fmtPdfRs((p['amount'] as num?) ?? 0),
     ]);
   }
   doc.addPage(
@@ -1043,7 +1059,7 @@ Future<Uint8List> buildPartyLedgerPdfBytes(
           pw.Text('$kFirmName - Party Ledger',
               style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
           pw.Text(
-              'Party: ${party['name']} | Phone: ${party['phone'] ?? ''} | Opening: ${fmtINR((party['openingBalance'] as num?) ?? 0)}'),
+              'Party: ${party['name']} | Phone: ${party['phone'] ?? ''} | Opening: ${fmtPdfRs((party['openingBalance'] as num?) ?? 0)}'),
           pw.SizedBox(height: 10),
           pw.TableHelper.fromTextArray(
             headers: ['Date', 'Particulars', 'Debit', 'Credit'],
@@ -1052,7 +1068,7 @@ Future<Uint8List> buildPartyLedgerPdfBytes(
           pw.SizedBox(height: 12),
           pw.Align(
             alignment: pw.Alignment.centerRight,
-            child: pw.Text('Closing Balance: ${fmtINR(balance)}',
+            child: pw.Text('Closing Balance: ${fmtPdfRs(balance)}',
                 style:
                     pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold)),
           ),
@@ -1095,13 +1111,32 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
+  List<JsonMap> _restoreStockFromInvoice(
+      List<JsonMap> currentStock, JsonMap inv) {
+    final items = ((inv['items'] as List?) ?? const [])
+        .map((e) => JsonMap.from(e as Map))
+        .toList();
+    final map = {
+      for (final s in currentStock) s['id'].toString(): JsonMap.from(s)
+    };
+    for (final it in items) {
+      final id = it['itemId']?.toString() ?? '';
+      final qty = (it['qty'] as num?)?.toInt() ?? 0;
+      if (id.isNotEmpty && map.containsKey(id)) {
+        final cur = (map[id]!['qty'] as num?)?.toInt() ?? 0;
+        map[id]!['qty'] = cur + qty;
+      }
+    }
+    return map.values.toList();
+  }
+
   void _syncAlerts(BusinessData d) {
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
     if (_lastNotifiedDay == today) return;
     _lastNotifiedDay = today;
 
     final todaySales = d.invoices
-        .where((i) => i['date'] == today)
+        .where((i) => !BusinessData.isCancelled(i) && i['date'] == today)
         .fold<double>(
             0, (s, i) => s + ((i['grandTotal'] as num?)?.toDouble() ?? 0));
     final todayPaid = d.payments
@@ -1156,9 +1191,37 @@ class _HomeShellState extends State<HomeShell> {
         _syncAlerts(data);
 
         final pages = [
-          DashboardTab(data: data, onSave: _save),
+          DashboardTab(
+            data: data,
+            onSave: _save,
+            onCancelInvoice: (inv) async {
+              final nextStock = BusinessData.isCancelled(inv)
+                  ? data.stock
+                  : _restoreStockFromInvoice(data.stock, inv);
+              final nextInvoices = data.invoices.map((e) {
+                if (e['id'] != inv['id']) return e;
+                return {...e, 'status': 'cancelled'};
+              }).toList();
+              await _save(
+                  data.copyWith(stock: nextStock, invoices: nextInvoices));
+            },
+          ),
           StockTab(data: data, onSave: _save),
-          FoldersTab(data: data, onSave: _save),
+          FoldersTab(
+            data: data,
+            onSave: _save,
+            onCancelInvoice: (inv) async {
+              final nextStock = BusinessData.isCancelled(inv)
+                  ? data.stock
+                  : _restoreStockFromInvoice(data.stock, inv);
+              final nextInvoices = data.invoices.map((e) {
+                if (e['id'] != inv['id']) return e;
+                return {...e, 'status': 'cancelled'};
+              }).toList();
+              await _save(
+                  data.copyWith(stock: nextStock, invoices: nextInvoices));
+            },
+          ),
           PaymentsTab(data: data, onSave: _save),
         ];
 
@@ -1541,6 +1604,7 @@ class _HomeShellState extends State<HomeShell> {
                             final inv = <String, dynamic>{
                               'id':
                                   'inv_${DateTime.now().millisecondsSinceEpoch}',
+                              'status': 'active',
                               'billNo': billNo,
                               'biltyNo': biltyCtrl.text.trim(),
                               'partyId': partyId,
@@ -1602,7 +1666,7 @@ class _HomeShellState extends State<HomeShell> {
   void _showClosingSheet(BuildContext context, BusinessData d) {
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
     final todaySales = d.invoices
-        .where((i) => i['date'] == today)
+        .where((i) => !BusinessData.isCancelled(i) && i['date'] == today)
         .fold<double>(
             0, (s, i) => s + ((i['grandTotal'] as num?)?.toDouble() ?? 0));
     final todayPaid = d.payments
@@ -1644,8 +1708,8 @@ class _HomeShellState extends State<HomeShell> {
                         pw.Text('$kFirmName - Closing Report ($today)',
                             style: pw.TextStyle(
                                 fontSize: 18, fontWeight: pw.FontWeight.bold)),
-                        pw.Text('Sales: ${fmtINR(todaySales)}'),
-                        pw.Text('Collections: ${fmtINR(todayPaid)}'),
+                        pw.Text('Sales: ${fmtPdfRs(todaySales)}'),
+                        pw.Text('Collections: ${fmtPdfRs(todayPaid)}'),
                       ],
                     ),
                   ),
@@ -1665,12 +1729,20 @@ class _HomeShellState extends State<HomeShell> {
 class DashboardTab extends StatelessWidget {
   final BusinessData data;
   final Future<void> Function(BusinessData) onSave;
-  const DashboardTab({super.key, required this.data, required this.onSave});
+  final Future<void> Function(JsonMap) onCancelInvoice;
+  const DashboardTab({
+    super.key,
+    required this.data,
+    required this.onSave,
+    required this.onCancelInvoice,
+  });
 
   @override
   Widget build(BuildContext context) {
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
-    final todayBills = data.invoices.where((i) => i['date'] == today).toList();
+    final todayBills = data.invoices
+        .where((i) => !BusinessData.isCancelled(i) && i['date'] == today)
+        .toList();
     final mKey = data.currentMonthKey;
     final pKey = data.prevMonthKey;
     final salesTarget = data.salesTargetForMonth(mKey);
@@ -1828,44 +1900,48 @@ class DashboardTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        const Text('Recent Invoices (Tap Preview / Long-Press Delete)',
+        const Text('Recent Invoices (Tap Preview / Long-Press Cancel)',
             style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-        ...data.invoices.take(25).map(
-              (inv) => Card(
-                child: ListTile(
-                  title: Text('${inv['billNo']} - ${inv['partyName']}'),
-                  subtitle: Text(
-                      '${inv['date']} | LR: ${inv['biltyNo'] ?? '-'} | ${fmtINR((inv['grandTotal'] as num?) ?? 0)}'),
-                  trailing:
-                      const Icon(Icons.preview_rounded, color: Colors.amber),
-                  onTap: () => openInvoicePreviewDialog(context, inv),
-                  onLongPress: () async {
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (_) => AlertDialog(
-                        title: Text('Delete ${inv['billNo']}?'),
-                        content: const Text(
-                            'Remove this invoice from recent history.'),
-                        actions: [
-                          TextButton(
-                              onPressed: () => Navigator.pop(context, false),
-                              child: const Text('Cancel')),
-                          FilledButton(
-                              onPressed: () => Navigator.pop(context, true),
-                              child: const Text('Delete')),
-                        ],
-                      ),
-                    );
-                    if (ok == true) {
-                      final next = data.invoices
-                          .where((e) => e['id'] != inv['id'])
-                          .toList();
-                      await onSave(data.copyWith(invoices: next));
-                    }
-                  },
+        ...data.invoices.take(25).map((inv) {
+          final cancelled = BusinessData.isCancelled(inv);
+          return Card(
+            child: ListTile(
+              title: Text(
+                '${inv['billNo']} - ${inv['partyName']}${cancelled ? ' [CANCELLED]' : ''}',
+                style: TextStyle(
+                  decoration:
+                      cancelled ? TextDecoration.lineThrough : null,
                 ),
               ),
+              subtitle: Text(
+                  '${inv['date']} | LR: ${inv['biltyNo'] ?? '-'} | ${fmtINR((inv['grandTotal'] as num?) ?? 0)}'),
+              trailing:
+                  const Icon(Icons.preview_rounded, color: Colors.amber),
+              onTap: () => openInvoicePreviewDialog(context, inv),
+              onLongPress: cancelled
+                  ? null
+                  : () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (_) => AlertDialog(
+                          title: Text('Cancel ${inv['billNo']}?'),
+                          content: const Text(
+                              'Restore stock items and exclude bill from balance.'),
+                          actions: [
+                            TextButton(
+                                onPressed: () => Navigator.pop(context, false),
+                                child: const Text('Keep')),
+                            FilledButton(
+                                onPressed: () => Navigator.pop(context, true),
+                                child: const Text('Cancel Bill')),
+                          ],
+                        ),
+                      );
+                      if (ok == true) await onCancelInvoice(inv);
+                    },
             ),
+          );
+        }),
       ],
     );
   }
@@ -1967,6 +2043,7 @@ class _StockTabState extends State<StockTab> {
     final soldMap = <String, int>{};
     final cutoff = DateTime.now().subtract(const Duration(days: 30));
     for (final inv in widget.data.invoices) {
+      if (BusinessData.isCancelled(inv)) continue;
       final d = DateTime.tryParse(inv['date']?.toString() ?? '');
       if (d == null || d.isBefore(cutoff)) continue;
       for (final it in ((inv['items'] as List?) ?? const [])) {
@@ -2192,7 +2269,13 @@ class _StockTabState extends State<StockTab> {
 class FoldersTab extends StatefulWidget {
   final BusinessData data;
   final Future<void> Function(BusinessData) onSave;
-  const FoldersTab({super.key, required this.data, required this.onSave});
+  final Future<void> Function(JsonMap) onCancelInvoice;
+  const FoldersTab({
+    super.key,
+    required this.data,
+    required this.onSave,
+    required this.onCancelInvoice,
+  });
 
   @override
   State<FoldersTab> createState() => _FoldersTabState();
@@ -2233,7 +2316,7 @@ class _FoldersTabState extends State<FoldersTab> {
               IconButton.filledTonal(
                 icon: const Icon(Icons.person_add),
                 tooltip: 'Add Party',
-                onPressed: () => _addPartyDialog(context),
+                onPressed: () => _partyDialog(context, null),
               ),
             ],
           ),
@@ -2262,10 +2345,16 @@ class _FoldersTabState extends State<FoldersTab> {
                   title: Text(p['name'].toString()),
                   subtitle:
                       Text('${bills.length} Bills | Balance: ${fmtINR(bal)}'),
-                  onTap: () => _openPartyLedgerSheet(context, p, bills, pays, bal),
+                  onTap: () =>
+                      _openPartyLedgerSheet(context, p, bills, pays, bal),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      IconButton(
+                        icon: const Icon(Icons.edit_outlined),
+                        tooltip: 'Edit Party',
+                        onPressed: () => _partyDialog(context, p),
+                      ),
                       IconButton(
                         icon: const Icon(Icons.picture_as_pdf,
                             color: Colors.lightBlueAccent),
@@ -2327,7 +2416,7 @@ class _FoldersTabState extends State<FoldersTab> {
       isScrollControlled: true,
       builder: (_) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.75,
+        initialChildSize: 0.78,
         builder: (_, ctrl) => Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -2358,52 +2447,57 @@ class _FoldersTabState extends State<FoldersTab> {
                 child: ListView(
                   controller: ctrl,
                   children: [
-                    ...bills.map((inv) => ListTile(
-                          title: Text('${inv['billNo']} (${inv['date']})'),
-                          subtitle: Text(
-                              'LR: ${inv['biltyNo'] ?? '-'} | ${fmtINR((inv['grandTotal'] as num?) ?? 0)}'),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
+                    ...bills.map((inv) {
+                      final cancelled = BusinessData.isCancelled(inv);
+                      return ListTile(
+                        title: Text(
+                          '${inv['billNo']} (${inv['date']})${cancelled ? ' [CANCELLED]' : ''}',
+                          style: TextStyle(
+                              decoration: cancelled
+                                  ? TextDecoration.lineThrough
+                                  : null),
+                        ),
+                        subtitle: Text(
+                            'LR: ${inv['biltyNo'] ?? '-'} | ${fmtINR((inv['grandTotal'] as num?) ?? 0)}'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.preview_rounded),
+                              onPressed: () =>
+                                  openInvoicePreviewDialog(context, inv),
+                            ),
+                            if (!cancelled)
                               IconButton(
-                                icon: const Icon(Icons.preview_rounded),
-                                onPressed: () =>
-                                    openInvoicePreviewDialog(context, inv),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline,
+                                icon: const Icon(Icons.block,
                                     color: Colors.redAccent),
-                                tooltip: 'Delete Bill (Keep Balance)',
+                                tooltip: 'Cancel Bill & Restore Stock',
                                 onPressed: () async {
-                                  final amt =
-                                      (inv['grandTotal'] as num?)?.toDouble() ??
-                                          0;
-                                  final nextInvoices = widget.data.invoices
-                                      .where((e) => e['id'] != inv['id'])
-                                      .toList();
-                                  final nextParties = widget.data.parties
-                                      .map((pItem) {
-                                        if (pItem['id'] != party['id']) {
-                                          return pItem;
-                                        }
-                                        final curOpen =
-                                            (pItem['openingBalance'] as num?)
-                                                    ?.toDouble() ??
-                                                0;
-                                        return {
-                                          ...pItem,
-                                          'openingBalance': curOpen + amt,
-                                        };
-                                      })
-                                      .toList();
-                                  await widget.onSave(widget.data.copyWith(
-                                    invoices: nextInvoices,
-                                    parties: nextParties,
-                                  ));
+                                  await widget.onCancelInvoice(inv);
                                   if (context.mounted) Navigator.pop(context);
                                 },
                               ),
-                            ],
+                          ],
+                        ),
+                      );
+                    }),
+                    if (pays.isNotEmpty) const Divider(),
+                    ...pays.map((p) => ListTile(
+                          leading: const Icon(Icons.check_circle_outline,
+                              color: Colors.greenAccent),
+                          title: Text('Payment ${fmtINR((p['amount'] as num?) ?? 0)}'),
+                          subtitle: Text('${p['date']} | ${p['note'] ?? ''}'),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.undo, color: Colors.amber),
+                            tooltip: 'Undo Payment',
+                            onPressed: () async {
+                              final nextPays = widget.data.payments
+                                  .where((e) => e['id'] != p['id'])
+                                  .toList();
+                              await widget.onSave(
+                                  widget.data.copyWith(payments: nextPays));
+                              if (context.mounted) Navigator.pop(context);
+                            },
                           ),
                         )),
                   ],
@@ -2416,14 +2510,17 @@ class _FoldersTabState extends State<FoldersTab> {
     );
   }
 
-  Future<void> _addPartyDialog(BuildContext context) async {
-    final nameCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final openCtrl = TextEditingController(text: '0');
+  Future<void> _partyDialog(BuildContext context, JsonMap? existing) async {
+    final nameCtrl =
+        TextEditingController(text: existing?['name']?.toString() ?? '');
+    final phoneCtrl =
+        TextEditingController(text: existing?['phone']?.toString() ?? '');
+    final openCtrl = TextEditingController(
+        text: (existing?['openingBalance'] ?? 0).toString());
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Add Party'),
+        title: Text(existing == null ? 'Add Party' : 'Edit Party'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -2452,13 +2549,21 @@ class _FoldersTabState extends State<FoldersTab> {
       ),
     );
     if (ok != true || nameCtrl.text.trim().isEmpty) return;
-    final list = List<JsonMap>.from(widget.data.parties)
-      ..add({
-        'id': 'p_${DateTime.now().millisecondsSinceEpoch}',
-        'name': nameCtrl.text.trim(),
-        'phone': phoneCtrl.text.trim(),
-        'openingBalance': double.tryParse(openCtrl.text.trim()) ?? 0,
-      });
+
+    final nextParty = <String, dynamic>{
+      'id': existing?['id'] ?? 'p_${DateTime.now().millisecondsSinceEpoch}',
+      'name': nameCtrl.text.trim(),
+      'phone': phoneCtrl.text.trim(),
+      'openingBalance': double.tryParse(openCtrl.text.trim()) ?? 0,
+    };
+
+    final list = List<JsonMap>.from(widget.data.parties);
+    final idx = list.indexWhere((e) => e['id'] == nextParty['id']);
+    if (idx >= 0) {
+      list[idx] = nextParty;
+    } else {
+      list.add(nextParty);
+    }
     await widget.onSave(widget.data.copyWith(parties: list));
   }
 }
@@ -2492,6 +2597,9 @@ class _PaymentsTabState extends State<PaymentsTab> {
     }).toList()
       ..sort((a, b) => b.balance.compareTo(a.balance));
 
+    final totalPending = rows.fold<double>(
+        0, (s, r) => s + (r.balance > 0 ? r.balance : 0));
+
     return Column(
       children: [
         Padding(
@@ -2509,7 +2617,9 @@ class _PaymentsTabState extends State<PaymentsTab> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Showing ${rows.length} party(s)'),
+              Text('Pending: ${fmtINR(totalPending)}',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, color: Colors.amber)),
               FilterChip(
                 label: const Text('Pending Only'),
                 selected: _pendingOnly,
@@ -2519,22 +2629,48 @@ class _PaymentsTabState extends State<PaymentsTab> {
           ),
         ),
         Expanded(
-          child: ListView.builder(
+          child: ListView(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
-            itemCount: rows.length,
-            itemBuilder: (_, i) {
-              final r = rows[i];
-              return Card(
-                child: ListTile(
-                  title: Text(r.party['name'].toString()),
-                  subtitle: Text('Pending Balance: ${fmtINR(r.balance)}'),
-                  trailing: FilledButton.tonal(
-                    onPressed: () => _collectDialog(context, r.party),
-                    child: const Text('Collect'),
-                  ),
-                ),
-              );
-            },
+            children: [
+              ...rows.map((r) => Card(
+                    child: ListTile(
+                      title: Text(r.party['name'].toString()),
+                      subtitle: Text('Pending Balance: ${fmtINR(r.balance)}'),
+                      trailing: FilledButton.tonal(
+                        onPressed: () => _collectDialog(context, r.party),
+                        child: const Text('Collect'),
+                      ),
+                    ),
+                  )),
+              if (widget.data.payments.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const Text('Recent Payments (Tap Undo to Reverse)',
+                    style:
+                        TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                ...widget.data.payments.take(15).map((pay) {
+                  final partyName = widget.data.parties
+                      .firstWhere((e) => e['id'] == pay['partyId'],
+                          orElse: () => const {'name': 'Party'})['name']
+                      .toString();
+                  return Card(
+                    child: ListTile(
+                      title: Text('$partyName - ${fmtINR((pay['amount'] as num?) ?? 0)}'),
+                      subtitle: Text('${pay['date']} | ${pay['note'] ?? ''}'),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.undo, color: Colors.amber),
+                        onPressed: () async {
+                          final next = widget.data.payments
+                              .where((e) => e['id'] != pay['id'])
+                              .toList();
+                          await widget.onSave(
+                              widget.data.copyWith(payments: next));
+                        },
+                      ),
+                    ),
+                  );
+                }),
+              ],
+            ],
           ),
         ),
       ],
