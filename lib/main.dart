@@ -727,6 +727,138 @@ class BusinessData {
   }
 }
 
+class _DraftItemTile extends StatefulWidget {
+  final JsonMap item;
+  final int availableStock;
+  final VoidCallback onChanged;
+  final VoidCallback onRemove;
+
+  const _DraftItemTile({
+    super.key,
+    required this.item,
+    required this.availableStock,
+    required this.onChanged,
+    required this.onRemove,
+  });
+
+  @override
+  State<_DraftItemTile> createState() => _DraftItemTileState();
+}
+
+class _DraftItemTileState extends State<_DraftItemTile> {
+  late final TextEditingController _qtyCtrl;
+  late final TextEditingController _rateCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _qtyCtrl = TextEditingController(text: '${widget.item['qty'] ?? 1}');
+    _rateCtrl = TextEditingController(text: '${widget.item['rate'] ?? 0}');
+  }
+
+  @override
+  void didUpdateWidget(covariant _DraftItemTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final qtyStr = '${widget.item['qty'] ?? 1}';
+    if (_qtyCtrl.text != qtyStr && !FocusScope.of(context).hasFocus) {
+      _qtyCtrl.text = qtyStr;
+    }
+    final rateStr = '${widget.item['rate'] ?? 0}';
+    if (_rateCtrl.text != rateStr && !FocusScope.of(context).hasFocus) {
+      _rateCtrl.text = rateStr;
+    }
+  }
+
+  @override
+  void dispose() {
+    _qtyCtrl.dispose();
+    _rateCtrl.dispose();
+    super.dispose();
+  }
+
+  void _recalc() {
+    final q = (int.tryParse(_qtyCtrl.text.trim()) ?? 0).clamp(0, 999999);
+    final r = (double.tryParse(_rateCtrl.text.trim()) ?? 0)
+        .clamp(0.0, 99999999.0);
+    widget.item['qty'] = q;
+    widget.item['rate'] = r;
+    widget.item['amount'] = q * r;
+    widget.onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final qty = (widget.item['qty'] as num?)?.toInt() ?? 0;
+    final rate = (widget.item['rate'] as num?)?.toDouble() ?? 0;
+    final overStock = qty > widget.availableStock;
+
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${widget.item['name']} (Stock: ${widget.availableStock})',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                Text(fmtINR(qty * rate),
+                    style: const TextStyle(color: Colors.amber)),
+                IconButton(
+                  icon: const Icon(Icons.delete_outline,
+                      color: Colors.redAccent, size: 20),
+                  onPressed: widget.onRemove,
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _qtyCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Qty (Type)',
+                      isDense: true,
+                    ),
+                    onChanged: (_) => _recalc(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _rateCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Rate (Type)',
+                      isDense: true,
+                    ),
+                    onChanged: (_) => _recalc(),
+                  ),
+                ),
+              ],
+            ),
+            if (overStock)
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text(
+                  'Warning: Qty exceeds available stock.',
+                  style: TextStyle(color: Colors.orangeAccent, fontSize: 12),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 pw.Widget _invoiceSlip(
   JsonMap inv, {
   required String copyTag,
@@ -1248,7 +1380,7 @@ class _HomeShellState extends State<HomeShell> {
   final String _deviceId = 'dev_${DateTime.now().millisecondsSinceEpoch % 100000}';
   final _docRef = FirebaseFirestore.instance.doc(kDocPath);
 
-  void _toastUndo(String label, BusinessData previous, BusinessData latest) {
+  void _toastUndo(String label, BusinessData previous) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1386,13 +1518,13 @@ class _HomeShellState extends State<HomeShell> {
           StockTab(
             data: data,
             onSave: _save,
-            onUndo: (label, prev) => _toastUndo(label, prev, data),
+            onUndo: (label, prev) => _toastUndo(label, prev),
           ),
           FoldersTab(
             data: data,
             onSave: _save,
             onCancelInvoice: cancelInvoice,
-            onUndo: (label, prev) => _toastUndo(label, prev, data),
+            onUndo: (label, prev) => _toastUndo(label, prev),
           ),
           PaymentsTab(data: data, onSave: _save),
         ];
@@ -1490,7 +1622,8 @@ class _HomeShellState extends State<HomeShell> {
               const Text('No draft quotations saved.')
             else
               ...d.quotations.take(15).map((q) => ListTile(
-                    title: Text('${q['partyName']} - ${fmtINR((q['grandTotal'] as num?) ?? 0)}'),
+                    title: Text(
+                        '${q['partyName']} - ${fmtINR((q['grandTotal'] as num?) ?? 0)}'),
                     subtitle: Text('${q['date']}'),
                     trailing: IconButton(
                       icon: const Icon(Icons.preview_rounded),
@@ -1568,8 +1701,7 @@ class _HomeShellState extends State<HomeShell> {
         TextEditingController(text: oldInv['date']?.toString() ?? '');
     final biltyCtrl =
         TextEditingController(text: oldInv['biltyNo']?.toString() ?? '');
-    final discCtrl =
-        TextEditingController(text: '${oldInv['discount'] ?? 0}');
+    final discCtrl = TextEditingController(text: '${oldInv['discount'] ?? 0}');
     final transCtrl =
         TextEditingController(text: '${oldInv['transport'] ?? 0}');
     final items = ((oldInv['items'] as List?) ?? const [])
@@ -1580,7 +1712,8 @@ class _HomeShellState extends State<HomeShell> {
     final oldQtyById = <String, int>{};
     for (final it in items) {
       final id = it['itemId']?.toString() ?? '';
-      oldQtyById[id] = (oldQtyById[id] ?? 0) + ((it['qty'] as num?)?.toInt() ?? 0);
+      oldQtyById[id] =
+          (oldQtyById[id] ?? 0) + ((it['qty'] as num?)?.toInt() ?? 0);
     }
 
     final ok = await showDialog<bool>(
@@ -1594,7 +1727,8 @@ class _HomeShellState extends State<HomeShell> {
               children: [
                 TextField(
                   controller: dateCtrl,
-                  decoration: const InputDecoration(labelText: 'Date (YYYY-MM-DD)'),
+                  decoration:
+                      const InputDecoration(labelText: 'Date (YYYY-MM-DD)'),
                 ),
                 TextField(
                   controller: biltyCtrl,
@@ -1614,63 +1748,17 @@ class _HomeShellState extends State<HomeShell> {
                 ...items.asMap().entries.map((entry) {
                   final i = entry.key;
                   final it = entry.value;
-                  final qCtrl = TextEditingController(text: '${it['qty'] ?? 1}');
-                  final rCtrl = TextEditingController(text: '${it['rate'] ?? 0}');
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('${it['name']}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold)),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: qCtrl,
-                                  keyboardType: TextInputType.number,
-                                  decoration:
-                                      const InputDecoration(labelText: 'Qty'),
-                                  onChanged: (v) {
-                                    final q = (int.tryParse(v.trim()) ?? 1)
-                                        .clamp(1, 999999);
-                                    final r =
-                                        (items[i]['rate'] as num?)?.toDouble() ??
-                                            0;
-                                    items[i] = {
-                                      ...items[i],
-                                      'qty': q,
-                                      'amount': q * r,
-                                    };
-                                  },
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: TextField(
-                                  controller: rCtrl,
-                                  keyboardType: TextInputType.number,
-                                  decoration:
-                                      const InputDecoration(labelText: 'Rate'),
-                                  onChanged: (v) {
-                                    final r = double.tryParse(v.trim()) ?? 0;
-                                    final q =
-                                        (items[i]['qty'] as num?)?.toInt() ?? 1;
-                                    items[i] = {
-                                      ...items[i],
-                                      'rate': r,
-                                      'amount': q * r,
-                                    };
-                                  },
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
+                  final stockObj = d.stock.firstWhere(
+                    (s) => s['id'] == it['itemId'],
+                    orElse: () => const {'qty': 999999},
+                  );
+                  final avail = (stockObj['qty'] as num?)?.toInt() ?? 0;
+                  return _DraftItemTile(
+                    key: ValueKey('edit_${it['itemId']}_$i'),
+                    item: it,
+                    availableStock: avail,
+                    onChanged: () => setLocal(() {}),
+                    onRemove: () => setLocal(() => items.removeAt(i)),
                   );
                 }),
               ],
@@ -1692,7 +1780,8 @@ class _HomeShellState extends State<HomeShell> {
     final newQtyById = <String, int>{};
     for (final it in items) {
       final id = it['itemId']?.toString() ?? '';
-      newQtyById[id] = (newQtyById[id] ?? 0) + ((it['qty'] as num?)?.toInt() ?? 0);
+      newQtyById[id] =
+          (newQtyById[id] ?? 0) + ((it['qty'] as num?)?.toInt() ?? 0);
     }
 
     final nextStock = d.stock.map((s) {
@@ -1707,16 +1796,16 @@ class _HomeShellState extends State<HomeShell> {
         0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
     final discount = double.tryParse(discCtrl.text.trim()) ?? 0;
     final transport = double.tryParse(transCtrl.text.trim()) ?? 0;
-    final beforeRound = (rawSum - discount + transport).clamp(0.0, double.infinity);
+    final beforeRound =
+        (rawSum - discount + transport).clamp(0.0, double.infinity);
     final rounded = beforeRound.roundToDouble();
     final roundOff = rounded - beforeRound;
     final prevDue = (oldInv['previousBalance'] as num?)?.toDouble() ?? 0;
 
     final updatedInv = {
       ...oldInv,
-      'date': dateCtrl.text.trim().isEmpty
-          ? oldInv['date']
-          : dateCtrl.text.trim(),
+      'date':
+          dateCtrl.text.trim().isEmpty ? oldInv['date'] : dateCtrl.text.trim(),
       'biltyNo': biltyCtrl.text.trim(),
       'items': items,
       'discount': discount,
@@ -1770,8 +1859,8 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     String partyId = d.parties.first['id'].toString();
-    final dateCtrl =
-        TextEditingController(text: DateFormat('yyyy-MM-dd').format(DateTime.now()));
+    final dateCtrl = TextEditingController(
+        text: DateFormat('yyyy-MM-dd').format(DateTime.now()));
     final partySearchCtrl = TextEditingController();
     final biltyCtrl = TextEditingController();
     final discCtrl = TextEditingController(text: '0');
@@ -1918,8 +2007,7 @@ class _HomeShellState extends State<HomeShell> {
                       Expanded(
                         child: TextField(
                           controller: dateCtrl,
-                          decoration:
-                              const InputDecoration(labelText: 'Date'),
+                          decoration: const InputDecoration(labelText: 'Date'),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -2034,19 +2122,17 @@ class _HomeShellState extends State<HomeShell> {
                   ...draftItems.asMap().entries.map((entry) {
                     final idx = entry.key;
                     final it = entry.value;
-                    final qty = (it['qty'] as num?)?.toInt() ?? 1;
-                    final rate = (it['rate'] as num?)?.toDouble() ?? 0;
-                    return ListTile(
-                      dense: true,
-                      title: Text('${it['name']}'),
-                      subtitle: Text(
-                          'Qty: $qty | Rate: ${fmtINR(rate)} | Total: ${fmtINR(qty * rate)}'),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline,
-                            color: Colors.redAccent),
-                        onPressed: () =>
-                            setLocal(() => draftItems.removeAt(idx)),
-                      ),
+                    final stockObj = d.stock.firstWhere(
+                      (s) => s['id'] == it['itemId'],
+                      orElse: () => const {'qty': 0},
+                    );
+                    final avail = (stockObj['qty'] as num?)?.toInt() ?? 0;
+                    return _DraftItemTile(
+                      key: ValueKey('draft_${it['itemId']}_$partyId'),
+                      item: it,
+                      availableStock: avail,
+                      onChanged: () => setLocal(() {}),
+                      onRemove: () => setLocal(() => draftItems.removeAt(idx)),
                     );
                   }),
                   Row(
@@ -2073,7 +2159,8 @@ class _HomeShellState extends State<HomeShell> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Text('Bill Total: ${fmtINR(billTotal)} (Round: ${fmtINR(roundOff)})'),
+                  Text(
+                      'Bill Total: ${fmtINR(billTotal)} (Round: ${fmtINR(roundOff)})'),
                   Text('Previous Balance: ${fmtINR(prevBalance)}'),
                   Text('Net Payable: ${fmtINR(netPayable)}',
                       style: const TextStyle(
@@ -3282,8 +3369,8 @@ class _FoldersTabState extends State<FoldersTab> {
     List<JsonMap> returns,
     double bal,
   ) {
-    final phone = (party['phone']?.toString() ?? '')
-        .replaceAll(RegExp(r'[^0-9]'), '');
+    final phone =
+        (party['phone']?.toString() ?? '').replaceAll(RegExp(r'[^0-9]'), '');
     final reminderText =
         'Dear ${party['name']}, your pending balance at $kFirmName is ${fmtINR(bal)} (21-day terms). Contact: $kFirmPhones.';
     final waUrl = phone.isEmpty
@@ -3386,7 +3473,8 @@ class _FoldersTabState extends State<FoldersTab> {
                               color: Colors.orangeAccent),
                           title: Text(
                               'Credit Note - ${fmtINR((cn['amount'] as num?) ?? 0)}'),
-                          subtitle: Text('${cn['date']} | ${cn['reason'] ?? ''}'),
+                          subtitle:
+                              Text('${cn['date']} | ${cn['reason'] ?? ''}'),
                         )),
                   ],
                 ),
