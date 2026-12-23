@@ -21,6 +21,16 @@ const String kFirmAddress = 'Katargam, Surat - 395004';
 const String kFirmPhones = '93289 40531 | 94262 32123';
 const String kDocPath = 'businesses/shyam_power_tools';
 
+// Sky-Blue + White palette
+const Color kBgWhite = Color(0xFFF8FBFF);
+const Color kSurfaceWhite = Color(0xFFFFFFFF);
+const Color kSkyTint = Color(0xFFE0F2FE);
+const Color kSkyBorder = Color(0xFFBAE6FD);
+const Color kSkyPrimary = Color(0xFF0284C7);
+const Color kSkyDark = Color(0xFF0369A1);
+const Color kInkDark = Color(0xFF0F172A);
+const Color kInkMuted = Color(0xFF475569);
+
 const List<String> kFixedCategories = [
   'Tools',
   'Spare Parts',
@@ -175,67 +185,84 @@ void main() async {
   runApp(const ShyamPowerToolsApp());
 }
 
-class ShyamPowerToolsApp extends StatefulWidget {
+class ShyamPowerToolsApp extends StatelessWidget {
   const ShyamPowerToolsApp({super.key});
 
   @override
-  State<ShyamPowerToolsApp> createState() => _ShyamPowerToolsAppState();
-}
-
-class _ShyamPowerToolsAppState extends State<ShyamPowerToolsApp> {
-  ThemeMode _mode = ThemeMode.dark;
-
-  void _toggleTheme() {
-    setState(() {
-      _mode = _mode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: kSkyPrimary,
+      brightness: Brightness.light,
+      primary: kSkyPrimary,
+      onPrimary: Colors.white,
+      secondary: kSkyDark,
+      surface: kSurfaceWhite,
+      onSurface: kInkDark,
+    );
+
     return MaterialApp(
       title: kFirmName,
       debugShowCheckedModeBanner: false,
-      themeMode: _mode,
+      themeMode: ThemeMode.light,
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.light,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFB45309),
-          brightness: Brightness.light,
-          primary: const Color(0xFFB45309),
-          secondary: const Color(0xFF0284C7),
+        colorScheme: scheme,
+        scaffoldBackgroundColor: kBgWhite,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: kSurfaceWhite,
+          foregroundColor: kInkDark,
+          elevation: 0,
+          surfaceTintColor: Colors.transparent,
+          shape: Border(bottom: BorderSide(color: kSkyBorder)),
         ),
-        scaffoldBackgroundColor: const Color(0xFFF4F6FA),
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: kSurfaceWhite,
+          indicatorColor: kSkyTint,
+          surfaceTintColor: Colors.transparent,
+          iconTheme: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return const IconThemeData(color: kSkyDark);
+            }
+            return const IconThemeData(color: kInkMuted);
+          }),
+          labelTextStyle: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return const TextStyle(
+                color: kSkyDark,
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              );
+            }
+            return const TextStyle(color: kInkMuted, fontSize: 12);
+          }),
+        ),
         cardTheme: CardTheme(
           elevation: 0,
-          color: Colors.white,
+          color: kSurfaceWhite,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: Color(0xFFE2E8F0)),
+            side: const BorderSide(color: kSkyBorder),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: kSurfaceWhite,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(color: kSkyBorder),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(color: kSkyBorder),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: const BorderSide(color: kSkyPrimary, width: 1.8),
           ),
         ),
       ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFFD97706),
-          brightness: Brightness.dark,
-          primary: const Color(0xFFF59E0B),
-          secondary: const Color(0xFF38BDF8),
-        ),
-        scaffoldBackgroundColor: const Color(0xFF070B12),
-        cardTheme: CardTheme(
-          elevation: 0,
-          color: const Color(0xFF111827),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: Color(0xFF1F2937)),
-          ),
-        ),
-      ),
-      home: SplashGate(onToggleTheme: _toggleTheme, themeMode: _mode),
+      home: const SplashGate(),
     );
   }
 }
@@ -294,10 +321,7 @@ class _Tilt3DCardState extends State<Tilt3DCard> {
 }
 
 class SplashGate extends StatefulWidget {
-  final VoidCallback onToggleTheme;
-  final ThemeMode themeMode;
-  const SplashGate(
-      {super.key, required this.onToggleTheme, required this.themeMode});
+  const SplashGate({super.key});
 
   @override
   State<SplashGate> createState() => _SplashGateState();
@@ -329,48 +353,62 @@ class _SplashGateState extends State<SplashGate>
 
   @override
   Widget build(BuildContext context) {
-    if (_done) {
-      return AuthGate(
-        onToggleTheme: widget.onToggleTheme,
-        themeMode: widget.themeMode,
-      );
-    }
+    if (_done) return const AuthGate();
     return Scaffold(
-      body: Center(
-        child: AnimatedBuilder(
-          animation: _ctrl,
-          builder: (_, __) {
-            final t = Curves.easeOutBack.transform(_ctrl.value);
-            return Opacity(
-              opacity: _ctrl.value,
-              child: Transform.scale(
-                scale: 0.8 + 0.2 * t,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 92,
-                      height: 92,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(26),
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFFF59E0B), Color(0xFFB45309)],
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [kSkyTint, kBgWhite],
+          ),
+        ),
+        child: Center(
+          child: AnimatedBuilder(
+            animation: _ctrl,
+            builder: (_, __) {
+              final t = Curves.easeOutBack.transform(_ctrl.value);
+              return Opacity(
+                opacity: _ctrl.value,
+                child: Transform.scale(
+                  scale: 0.8 + 0.2 * t,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 96,
+                        height: 96,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(28),
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF38BDF8), kSkyDark],
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: kSkyPrimary.withOpacity(0.25),
+                              blurRadius: 26,
+                              offset: const Offset(0, 10),
+                            ),
+                          ],
                         ),
+                        child: const Icon(Icons.handyman_rounded,
+                            size: 50, color: Colors.white),
                       ),
-                      child: const Icon(Icons.handyman_rounded,
-                          size: 48, color: Colors.black),
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(kFirmName,
-                        style: TextStyle(
-                            fontSize: 22, fontWeight: FontWeight.w800)),
-                    const Text('Counter-First Billing & Ledger',
-                        style: TextStyle(color: Colors.amber)),
-                  ],
+                      const SizedBox(height: 16),
+                      const Text(kFirmName,
+                          style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: kInkDark)),
+                      const Text('Sky-Blue Counter Billing & Ledger',
+                          style: TextStyle(
+                              color: kSkyDark, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
@@ -378,10 +416,7 @@ class _SplashGateState extends State<SplashGate>
 }
 
 class AuthGate extends StatelessWidget {
-  final VoidCallback onToggleTheme;
-  final ThemeMode themeMode;
-  const AuthGate(
-      {super.key, required this.onToggleTheme, required this.themeMode});
+  const AuthGate({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -393,10 +428,7 @@ class AuthGate extends StatelessWidget {
               body: Center(child: CircularProgressIndicator()));
         }
         if (snap.data == null) return const LoginScreen();
-        return HomeShell(
-          onToggleTheme: onToggleTheme,
-          themeMode: themeMode,
-        );
+        return const HomeShell();
       },
     );
   }
@@ -435,40 +467,56 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(kFirmName,
-                      style:
-                          TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                  const Text('Secure Vault Sign-In',
-                      style: TextStyle(color: Colors.amber)),
-                  const SizedBox(height: 16),
-                  if (_error != null)
-                    Text(_error!,
-                        style: const TextStyle(color: Colors.redAccent)),
-                  TextField(
-                      controller: _emailCtrl,
-                      decoration: const InputDecoration(labelText: 'Email')),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _passCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(labelText: 'Password'),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: _loading ? null : _signIn,
-                    child: Text(_loading ? 'Verifying...' : 'Unlock Vault'),
-                  ),
-                ],
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [kSkyTint, kBgWhite],
+          ),
+        ),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(kFirmName,
+                        style: TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: kInkDark)),
+                    const Text('Secure Vault Sign-In',
+                        style: TextStyle(
+                            color: kSkyDark, fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 16),
+                    if (_error != null)
+                      Text(_error!,
+                          style: const TextStyle(color: Colors.redAccent)),
+                    TextField(
+                        controller: _emailCtrl,
+                        decoration: const InputDecoration(labelText: 'Email')),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _passCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: 'Password'),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: kSkyPrimary,
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: _loading ? null : _signIn,
+                      child: Text(_loading ? 'Verifying...' : 'Unlock Vault'),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -789,11 +837,13 @@ class _DraftItemTileState extends State<_DraftItemTile> {
                 Expanded(
                   child: Text(
                     '${widget.item['name']} (Stock: ${widget.availableStock})',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, color: kInkDark),
                   ),
                 ),
                 Text(fmtINR(qty * rate),
-                    style: const TextStyle(color: Colors.amber)),
+                    style: const TextStyle(
+                        color: kSkyDark, fontWeight: FontWeight.w700)),
                 IconButton(
                   icon: const Icon(Icons.delete_outline,
                       color: Colors.redAccent, size: 20),
@@ -834,7 +884,7 @@ class _DraftItemTileState extends State<_DraftItemTile> {
                 padding: EdgeInsets.only(top: 4),
                 child: Text(
                   'Warning: Qty exceeds available stock.',
-                  style: TextStyle(color: Colors.orangeAccent, fontSize: 12),
+                  style: TextStyle(color: Colors.redAccent, fontSize: 12),
                 ),
               ),
           ],
@@ -1134,7 +1184,8 @@ Future<Uint8List> buildInvoicePdfBytes(
               padding: const pw.EdgeInsets.symmetric(vertical: 6),
               child: pw.Text(
                 '- - - - - - - - - - - - - - - CUT HERE (2× A5 ON A4) - - - - - - - - - - - - - - -',
-                style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey600),
+                style:
+                    const pw.TextStyle(fontSize: 7.5, color: PdfColors.grey600),
               ),
             ),
             pw.Expanded(
@@ -1200,7 +1251,8 @@ Future<void> openInvoicePreviewDialog(BuildContext context, JsonMap inv) async {
                   ),
                   const SizedBox(width: 10),
                   IconButton.filled(
-                    icon: const Icon(Icons.share),
+                    style: IconButton.styleFrom(backgroundColor: kSkyPrimary),
+                    icon: const Icon(Icons.share, color: Colors.white),
                     tooltip: 'Share PDF',
                     onPressed: () async {
                       final bytes =
@@ -1352,10 +1404,7 @@ Future<Uint8List> buildPartyLedgerPdfBytes(
 }
 
 class HomeShell extends StatefulWidget {
-  final VoidCallback onToggleTheme;
-  final ThemeMode themeMode;
-  const HomeShell(
-      {super.key, required this.onToggleTheme, required this.themeMode});
+  const HomeShell({super.key});
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -1454,17 +1503,7 @@ class _HomeShellState extends State<HomeShell> {
         child: Wrap(
           children: [
             ListTile(
-              leading: Icon(widget.themeMode == ThemeMode.dark
-                  ? Icons.light_mode_rounded
-                  : Icons.dark_mode_rounded),
-              title: const Text('Toggle Light / Dark Theme'),
-              onTap: () {
-                Navigator.pop(context);
-                widget.onToggleTheme();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.request_quote_outlined),
+              leading: const Icon(Icons.request_quote_outlined, color: kSkyDark),
               title: const Text('Quotations / Drafts'),
               onTap: () {
                 Navigator.pop(context);
@@ -1472,7 +1511,7 @@ class _HomeShellState extends State<HomeShell> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.nights_stay_rounded),
+              leading: const Icon(Icons.nights_stay_rounded, color: kSkyDark),
               title: const Text('Daily Closing & GST-Free Summary'),
               onTap: () {
                 Navigator.pop(context);
@@ -1480,7 +1519,8 @@ class _HomeShellState extends State<HomeShell> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.download_for_offline_rounded),
+              leading: const Icon(Icons.download_for_offline_rounded,
+                  color: kSkyDark),
               title: const Text('Export JSON Backup'),
               onTap: () {
                 Navigator.pop(context);
@@ -1488,7 +1528,7 @@ class _HomeShellState extends State<HomeShell> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.restore_rounded),
+              leading: const Icon(Icons.restore_rounded, color: kSkyDark),
               title: const Text('Restore JSON Backup'),
               onTap: () {
                 Navigator.pop(context);
@@ -1496,7 +1536,8 @@ class _HomeShellState extends State<HomeShell> {
               },
             ),
             ListTile(
-              leading: const Icon(Icons.settings_backup_restore_rounded),
+              leading: const Icon(Icons.settings_backup_restore_rounded,
+                  color: kSkyDark),
               title: const Text('Reset Invoice Number'),
               onTap: () {
                 Navigator.pop(context);
@@ -1593,7 +1634,26 @@ class _HomeShellState extends State<HomeShell> {
 
         return Scaffold(
           appBar: AppBar(
-            title: Text(_saving ? '$kFirmName (Saving...)' : kFirmName),
+            title: Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: kSkyTint,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: kSkyBorder),
+                  ),
+                  child: const Icon(Icons.handyman_rounded,
+                      size: 17, color: kSkyDark),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  _saving ? '$kFirmName (Saving...)' : kFirmName,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
             actions: [
               IconButton(
                 icon: const Icon(Icons.more_vert_rounded),
@@ -1612,6 +1672,8 @@ class _HomeShellState extends State<HomeShell> {
             child: KeyedSubtree(key: ValueKey(_tab), child: pages[_tab]),
           ),
           floatingActionButton: FloatingActionButton.extended(
+            backgroundColor: kSkyPrimary,
+            foregroundColor: Colors.white,
             onPressed:
                 _saving ? null : () => _openCreateInvoiceSheet(context, data),
             icon: const Icon(Icons.receipt_long),
@@ -1656,7 +1718,8 @@ class _HomeShellState extends State<HomeShell> {
                         '${q['partyName']} - ${fmtINR((q['grandTotal'] as num?) ?? 0)}'),
                     subtitle: Text('${q['date']}'),
                     trailing: IconButton(
-                      icon: const Icon(Icons.preview_rounded),
+                      icon:
+                          const Icon(Icons.preview_rounded, color: kSkyDark),
                       onPressed: () => openInvoicePreviewDialog(context, q),
                     ),
                   )),
@@ -2018,8 +2081,9 @@ class _HomeShellState extends State<HomeShell> {
                       TextButton.icon(
                         onPressed: () =>
                             openInvoicePreviewDialog(ctx, buildDraftInvoice()),
-                        icon: const Icon(Icons.preview_rounded),
-                        label: const Text('2× A5 Preview'),
+                        icon: const Icon(Icons.preview_rounded, color: kSkyDark),
+                        label: const Text('2× A5 Preview',
+                            style: TextStyle(color: kSkyDark)),
                       ),
                     ],
                   ),
@@ -2028,12 +2092,13 @@ class _HomeShellState extends State<HomeShell> {
                       padding: const EdgeInsets.all(8),
                       margin: const EdgeInsets.only(bottom: 8),
                       decoration: BoxDecoration(
-                        color: Colors.orange.withOpacity(0.18),
+                        color: const Color(0xFFFFFBEB),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: const Text(
                         'Warning: Similar bill already exists for this party on this date.',
-                        style: TextStyle(color: Colors.orangeAccent),
+                        style: TextStyle(color: Color(0xFF92400E)),
                       ),
                     ),
                   Row(
@@ -2054,6 +2119,7 @@ class _HomeShellState extends State<HomeShell> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 8),
                   TextField(
                     controller: partySearchCtrl,
                     decoration: InputDecoration(
@@ -2072,6 +2138,7 @@ class _HomeShellState extends State<HomeShell> {
                         return ListTile(
                           dense: true,
                           selected: selected,
+                          selectedTileColor: kSkyTint,
                           title: Text(p['name'].toString()),
                           trailing:
                               Text(fmtINR(d.partyBalance(p['id'].toString()))),
@@ -2125,7 +2192,8 @@ class _HomeShellState extends State<HomeShell> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               IconButton(
-                                icon: const Icon(Icons.history, size: 18),
+                                icon: const Icon(Icons.history,
+                                    size: 18, color: kSkyDark),
                                 onPressed: () => showDialog(
                                   context: ctx,
                                   builder: (_) => AlertDialog(
@@ -2144,7 +2212,8 @@ class _HomeShellState extends State<HomeShell> {
                                   ),
                                 ),
                               ),
-                              const Icon(Icons.add_circle_outline),
+                              const Icon(Icons.add_circle_outline,
+                                  color: kSkyPrimary),
                             ],
                           ),
                           onTap: () => setLocal(() => addDraft(s)),
@@ -2198,7 +2267,7 @@ class _HomeShellState extends State<HomeShell> {
                   Text('Previous Balance: ${fmtINR(prevBalance)}'),
                   Text('Net Payable: ${fmtINR(netPayable)}',
                       style: const TextStyle(
-                          fontWeight: FontWeight.bold, color: Colors.amber)),
+                          fontWeight: FontWeight.bold, color: kSkyDark)),
                   const SizedBox(height: 10),
                   Row(
                     children: [
@@ -2225,6 +2294,10 @@ class _HomeShellState extends State<HomeShell> {
                       Expanded(
                         flex: 2,
                         child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: kSkyPrimary,
+                            foregroundColor: Colors.white,
+                          ),
                           onPressed: (draftItems.isEmpty || _saving)
                               ? null
                               : () async {
@@ -2244,7 +2317,8 @@ class _HomeShellState extends State<HomeShell> {
                                   final cleanBefore =
                                       (cleanSum - discount + transport)
                                           .clamp(0.0, double.infinity);
-                                  final cleanTotal = cleanBefore.roundToDouble();
+                                  final cleanTotal =
+                                      cleanBefore.roundToDouble();
                                   final cleanRound = cleanTotal - cleanBefore;
 
                                   final billNo =
@@ -2285,8 +2359,9 @@ class _HomeShellState extends State<HomeShell> {
                                     };
                                   }).toList();
 
-                                  final updatedRates = Map<String, JsonMap>.from(
-                                      d.partyLastRates);
+                                  final updatedRates =
+                                      Map<String, JsonMap>.from(
+                                          d.partyLastRates);
                                   for (final it in cleanItems) {
                                     updatedRates['${partyId}_${it['itemId']}'] =
                                         {'rate': it['rate']};
@@ -2363,6 +2438,7 @@ class _HomeShellState extends State<HomeShell> {
             ),
             const SizedBox(height: 8),
             FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: kSkyPrimary),
               onPressed: () async {
                 final doc = pw.Document();
                 doc.addPage(
@@ -2434,13 +2510,21 @@ class _DashboardTabState extends State<DashboardTab> {
         onTap: onTap,
         child: Card(
           margin: EdgeInsets.zero,
-          child: Padding(
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [kSurfaceWhite, Color(0xFFF0F9FF)],
+              ),
+            ),
             padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title,
-                    style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                    style: const TextStyle(fontSize: 12, color: kInkMuted)),
                 const SizedBox(height: 4),
                 Text(value,
                     style: TextStyle(
@@ -2448,7 +2532,8 @@ class _DashboardTabState extends State<DashboardTab> {
                         fontWeight: FontWeight.w800,
                         color: accent)),
                 const SizedBox(height: 2),
-                Text(sub, style: const TextStyle(fontSize: 11)),
+                Text(sub,
+                    style: const TextStyle(fontSize: 11, color: kInkMuted)),
               ],
             ),
           ),
@@ -2522,26 +2607,31 @@ class _DashboardTabState extends State<DashboardTab> {
       children: [
         if (overdue.isNotEmpty)
           Card(
-            color: const Color(0xFF451216),
+            color: const Color(0xFFFEF2F2),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: Color(0xFFFECACA)),
+            ),
             margin: const EdgeInsets.only(bottom: 10),
             child: ListTile(
               dense: true,
               leading:
-                  const Icon(Icons.warning_amber_rounded, color: Colors.amber),
-              title: Text('${overdue.length} Bill(s) Overdue 21+ Days'),
-              trailing: const Icon(Icons.arrow_forward_ios, size: 14),
+                  const Icon(Icons.warning_amber_rounded, color: Colors.red),
+              title: Text('${overdue.length} Bill(s) Overdue 21+ Days',
+                  style: const TextStyle(color: Color(0xFF991B1B))),
+              trailing: const Icon(Icons.arrow_forward_ios,
+                  size: 14, color: Color(0xFF991B1B)),
               onTap: () => widget.onGoTab(3),
             ),
           ),
-        // 2×2 KPI Grid
         Row(
           children: [
             _kpiCard('Pending Receivable', fmtINR(totalPending), 'Tap to collect',
-                Colors.amber,
+                kSkyDark,
                 onTap: () => widget.onGoTab(3)),
             const SizedBox(width: 8),
             _kpiCard('Today Sales', fmtINR(todaySales),
-                '${todayBills.length} bill(s)', Colors.lightBlueAccent),
+                '${todayBills.length} bill(s)', kSkyPrimary),
           ],
         ),
         const SizedBox(height: 8),
@@ -2549,39 +2639,51 @@ class _DashboardTabState extends State<DashboardTab> {
           children: [
             _kpiCard('Month Net ($mKey)', fmtINR(salesDone),
                 'MoM ${diffPct >= 0 ? '+' : ''}${diffPct.toStringAsFixed(0)}%',
-                Colors.greenAccent),
+                const Color(0xFF0F766E)),
             const SizedBox(width: 8),
             _kpiCard('Stock Value', fmtINR(stockValue), '$lowCount low stock',
-                lowCount > 0 ? Colors.orangeAccent : Colors.white,
+                lowCount > 0 ? const Color(0xFFB45309) : kInkDark,
                 onTap: () => widget.onGoTab(1)),
           ],
         ),
         const SizedBox(height: 10),
-        // One-row Quick Actions
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
               ActionChip(
-                avatar: const Icon(Icons.add_box_outlined, size: 18),
-                label: const Text('New Bill'),
+                backgroundColor: kSkyTint,
+                side: const BorderSide(color: kSkyBorder),
+                avatar: const Icon(Icons.add_box_outlined,
+                    size: 18, color: kSkyDark),
+                label:
+                    const Text('New Bill', style: TextStyle(color: kSkyDark)),
                 onPressed: widget.onOpenNewBill,
               ),
               const SizedBox(width: 6),
               ActionChip(
-                avatar: const Icon(Icons.payments_outlined, size: 18),
+                backgroundColor: kSurfaceWhite,
+                side: const BorderSide(color: kSkyBorder),
+                avatar: const Icon(Icons.payments_outlined,
+                    size: 18, color: kSkyDark),
                 label: const Text('Collect'),
                 onPressed: () => widget.onGoTab(3),
               ),
               const SizedBox(width: 6),
               ActionChip(
-                avatar: const Icon(Icons.inventory_2_outlined, size: 18),
+                backgroundColor: kSurfaceWhite,
+                side: const BorderSide(color: kSkyBorder),
+                avatar: const Icon(Icons.inventory_2_outlined,
+                    size: 18, color: kSkyDark),
                 label: Text('Low Stock ($lowCount)'),
                 onPressed: () => widget.onGoTab(1),
               ),
               const SizedBox(width: 6),
               ActionChip(
-                avatar: const Icon(Icons.nights_stay_outlined, size: 18),
+                backgroundColor: kSurfaceWhite,
+                side: const BorderSide(color: kSkyBorder),
+                avatar: const Icon(Icons.nights_stay_outlined,
+                    size: 18, color: kSkyDark),
                 label: const Text('Closing'),
                 onPressed: widget.onOpenClosing,
               ),
@@ -2589,7 +2691,6 @@ class _DashboardTabState extends State<DashboardTab> {
           ),
         ),
         const SizedBox(height: 6),
-        // Collapsible Targets & MoM
         Card(
           margin: const EdgeInsets.symmetric(vertical: 4),
           child: Column(
@@ -2600,9 +2701,9 @@ class _DashboardTabState extends State<DashboardTab> {
                     style: TextStyle(fontWeight: FontWeight.bold)),
                 subtitle: Text(
                     'Sales ${(salesTarget == 0 ? 0 : (salesDone / salesTarget * 100)).clamp(0, 999).toStringAsFixed(0)}% | Collected ${(colTarget == 0 ? 0 : (colDone / colTarget * 100)).clamp(0, 999).toStringAsFixed(0)}%'),
-                trailing: Icon(_showAnalytics
-                    ? Icons.expand_less
-                    : Icons.expand_more),
+                trailing: Icon(
+                    _showAnalytics ? Icons.expand_less : Icons.expand_more,
+                    color: kSkyDark),
                 onTap: () => setState(() => _showAnalytics = !_showAnalytics),
               ),
               if (_showAnalytics)
@@ -2615,21 +2716,23 @@ class _DashboardTabState extends State<DashboardTab> {
                           label: 'Sales vs Target',
                           value: salesDone,
                           max: salesTarget,
-                          color: Colors.amber),
+                          color: kSkyPrimary),
                       const SizedBox(height: 6),
                       _BarRow(
                           label: 'Collection vs Target',
                           value: colDone,
                           max: colTarget,
-                          color: Colors.greenAccent),
+                          color: const Color(0xFF0EA5E9)),
                       const SizedBox(height: 6),
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton.icon(
                           onPressed: () => _editTargets(
                               context, mKey, salesTarget, colTarget),
-                          icon: const Icon(Icons.edit, size: 16),
-                          label: const Text('Edit Targets'),
+                          icon: const Icon(Icons.edit,
+                              size: 16, color: kSkyDark),
+                          label: const Text('Edit Targets',
+                              style: TextStyle(color: kSkyDark)),
                         ),
                       ),
                     ],
@@ -2639,7 +2742,6 @@ class _DashboardTabState extends State<DashboardTab> {
           ),
         ),
         const SizedBox(height: 8),
-        // Compact Invoices Feed
         Row(
           children: [
             Expanded(
@@ -2653,7 +2755,7 @@ class _DashboardTabState extends State<DashboardTab> {
               ),
             ),
             IconButton(
-              icon: const Icon(Icons.date_range),
+              icon: const Icon(Icons.date_range, color: kSkyDark),
               onPressed: () async {
                 final picked = await showDateRangePicker(
                   context: context,
@@ -2672,6 +2774,10 @@ class _DashboardTabState extends State<DashboardTab> {
         ),
         const SizedBox(height: 6),
         SegmentedButton<String>(
+          style: SegmentedButton.styleFrom(
+            selectedBackgroundColor: kSkyTint,
+            selectedForegroundColor: kSkyDark,
+          ),
           selected: {_statusFilter},
           onSelectionChanged: (v) => setState(() => _statusFilter = v.first),
           segments: const [
@@ -2701,10 +2807,11 @@ class _DashboardTabState extends State<DashboardTab> {
                 children: [
                   if (!cancelled)
                     IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 19),
+                      icon: const Icon(Icons.edit_outlined,
+                          size: 19, color: kInkMuted),
                       onPressed: () => widget.onEditInvoice(inv),
                     ),
-                  const Icon(Icons.print_outlined, color: Colors.amber, size: 20),
+                  const Icon(Icons.print_outlined, color: kSkyDark, size: 20),
                 ],
               ),
               onTap: () => openInvoicePreviewDialog(context, inv),
@@ -2814,7 +2921,7 @@ class _BarRow extends StatelessWidget {
             value: ratio,
             minHeight: 10,
             color: color,
-            backgroundColor: const Color(0xFF1F2937),
+            backgroundColor: kSkyTint,
           ),
         ),
       ],
@@ -2916,7 +3023,11 @@ class _StockTabState extends State<StockTab> {
           child: Wrap(
             spacing: 6,
             children: kFixedCategories
-                .map((c) => Chip(label: Text('$c: ${fmtINR(catValue[c] ?? 0)}')))
+                .map((c) => Chip(
+                      backgroundColor: kSkyTint,
+                      side: const BorderSide(color: kSkyBorder),
+                      label: Text('$c: ${fmtINR(catValue[c] ?? 0)}'),
+                    ))
                 .toList(),
           ),
         ),
@@ -2927,7 +3038,8 @@ class _StockTabState extends State<StockTab> {
             children: [
               if (lowStockItems.isNotEmpty)
                 ActionChip(
-                  avatar: const Icon(Icons.playlist_add_check, size: 18),
+                  avatar: const Icon(Icons.playlist_add_check,
+                      size: 18, color: kSkyDark),
                   label: Text('Reorder (${lowStockItems.length})'),
                   onPressed: () => showDialog(
                     context: context,
@@ -2948,7 +3060,8 @@ class _StockTabState extends State<StockTab> {
                 ),
               const SizedBox(width: 6),
               ActionChip(
-                avatar: const Icon(Icons.hourglass_empty, size: 18),
+                avatar: const Icon(Icons.hourglass_empty,
+                    size: 18, color: kSkyDark),
                 label: Text('Dead 60d (${deadStockItems.length})'),
                 onPressed: () => showDialog(
                   context: context,
@@ -2987,7 +3100,8 @@ class _StockTabState extends State<StockTab> {
               ),
               const SizedBox(width: 6),
               IconButton.filledTonal(
-                icon: const Icon(Icons.picture_as_pdf),
+                style: IconButton.styleFrom(backgroundColor: kSkyTint),
+                icon: const Icon(Icons.picture_as_pdf, color: kSkyDark),
                 onPressed: () async {
                   final bytes = await buildStockPdfBytes(filtered, _category);
                   await Printing.sharePdf(
@@ -2996,7 +3110,8 @@ class _StockTabState extends State<StockTab> {
               ),
               const SizedBox(width: 4),
               IconButton.filledTonal(
-                icon: const Icon(Icons.add),
+                style: IconButton.styleFrom(backgroundColor: kSkyTint),
+                icon: const Icon(Icons.add, color: kSkyDark),
                 onPressed: () => _editStockDialog(context, null),
               ),
             ],
@@ -3005,6 +3120,10 @@ class _StockTabState extends State<StockTab> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           child: SegmentedButton<String>(
+            style: SegmentedButton.styleFrom(
+              selectedBackgroundColor: kSkyTint,
+              selectedForegroundColor: kSkyDark,
+            ),
             selected: {_velocity},
             onSelectionChanged: (v) => setState(() => _velocity = v.first),
             segments: const [
@@ -3024,7 +3143,13 @@ class _StockTabState extends State<StockTab> {
               final isLow = qty <= kLowStockThreshold;
               final sold = soldMap[s['id']?.toString() ?? ''] ?? 0;
               return Card(
-                color: isLow ? const Color(0xFF5C1118) : null,
+                color: isLow ? const Color(0xFFFEF2F2) : kSurfaceWhite,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: BorderSide(
+                    color: isLow ? const Color(0xFFFECACA) : kSkyBorder,
+                  ),
+                ),
                 child: ListTile(
                   title: Text('${s['name']}'),
                   subtitle: Text(
@@ -3032,9 +3157,11 @@ class _StockTabState extends State<StockTab> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(fmtINR((s['rate'] as num?) ?? 0)),
+                      Text(fmtINR((s['rate'] as num?) ?? 0),
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700, color: kSkyDark)),
                       IconButton(
-                        icon: const Icon(Icons.tune),
+                        icon: const Icon(Icons.tune, color: kSkyDark),
                         onPressed: () => _adjustStockDialog(context, s),
                       ),
                       IconButton(
@@ -3259,7 +3386,8 @@ class _FoldersTabState extends State<FoldersTab> {
               ),
               const SizedBox(width: 8),
               IconButton.filledTonal(
-                icon: const Icon(Icons.person_add),
+                style: IconButton.styleFrom(backgroundColor: kSkyTint),
+                icon: const Icon(Icons.person_add, color: kSkyDark),
                 onPressed: () => _partyDialog(context, null),
               ),
             ],
@@ -3270,6 +3398,8 @@ class _FoldersTabState extends State<FoldersTab> {
           child: Row(
             children: [
               FilterChip(
+                selectedColor: kSkyTint,
+                checkmarkColor: kSkyDark,
                 label: const Text('FY 2026-27 PDF Filter'),
                 selected: _fyOnly,
                 onSelected: (v) => setState(() => _fyOnly = v),
@@ -3302,14 +3432,18 @@ class _FoldersTabState extends State<FoldersTab> {
               return Card(
                 child: ListTile(
                   leading:
-                      const Icon(Icons.folder_rounded, color: Colors.amber),
+                      const Icon(Icons.folder_rounded, color: kSkyPrimary),
                   title: Row(
                     children: [
                       Flexible(child: Text(p['name'].toString())),
                       if (settled) ...[
                         const SizedBox(width: 6),
                         const Chip(
-                          label: Text('Settled', style: TextStyle(fontSize: 10)),
+                          backgroundColor: Color(0xFFECFDF5),
+                          side: BorderSide(color: Color(0xFFA7F3D0)),
+                          label: Text('Settled',
+                              style: TextStyle(
+                                  fontSize: 10, color: Color(0xFF047857))),
                           visualDensity: VisualDensity.compact,
                         ),
                       ],
@@ -3323,16 +3457,17 @@ class _FoldersTabState extends State<FoldersTab> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        icon: const Icon(Icons.edit_outlined),
+                        icon: const Icon(Icons.edit_outlined, color: kSkyDark),
                         onPressed: () => _partyDialog(context, p),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.assignment_return_outlined),
+                        icon: const Icon(Icons.assignment_return_outlined,
+                            color: kInkMuted),
                         onPressed: () => _creditNoteDialog(context, p),
                       ),
                       IconButton(
                         icon: const Icon(Icons.picture_as_pdf,
-                            color: Colors.lightBlueAccent),
+                            color: kSkyPrimary),
                         onPressed: () async {
                           final bytes = await buildPartyLedgerPdfBytes(
                             p,
@@ -3454,7 +3589,7 @@ class _FoldersTabState extends State<FoldersTab> {
                     children: [
                       IconButton(
                         icon: const Icon(Icons.chat_outlined,
-                            color: Colors.greenAccent),
+                            color: Color(0xFF059669)),
                         onPressed: () => showDialog(
                           context: context,
                           builder: (_) => AlertDialog(
@@ -3469,7 +3604,7 @@ class _FoldersTabState extends State<FoldersTab> {
                         ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.share),
+                        icon: const Icon(Icons.share, color: kSkyDark),
                         onPressed: () async {
                           final bytes = await buildPartyLedgerPdfBytes(
                               party, bills, pays, returns, bal);
@@ -3483,7 +3618,8 @@ class _FoldersTabState extends State<FoldersTab> {
                 ],
               ),
               Text('Balance: ${fmtINR(bal)}',
-                  style: const TextStyle(color: Colors.amber)),
+                  style: const TextStyle(
+                      color: kSkyDark, fontWeight: FontWeight.w700)),
               const Divider(),
               Expanded(
                 child: ListView(
@@ -3505,7 +3641,8 @@ class _FoldersTabState extends State<FoldersTab> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
-                              icon: const Icon(Icons.preview_rounded),
+                              icon: const Icon(Icons.preview_rounded,
+                                  color: kSkyDark),
                               onPressed: () =>
                                   openInvoicePreviewDialog(context, inv),
                             ),
@@ -3525,7 +3662,7 @@ class _FoldersTabState extends State<FoldersTab> {
                     }),
                     ...returns.map((cn) => ListTile(
                           leading: const Icon(Icons.assignment_return,
-                              color: Colors.orangeAccent),
+                              color: kSkyPrimary),
                           title: Text(
                               'Credit Note - ${fmtINR((cn['amount'] as num?) ?? 0)}'),
                           subtitle:
@@ -3651,8 +3788,10 @@ class _PaymentsTabState extends State<PaymentsTab> {
             children: [
               Text('Pending: ${fmtINR(totalPending)}',
                   style: const TextStyle(
-                      fontWeight: FontWeight.bold, color: Colors.amber)),
+                      fontWeight: FontWeight.bold, color: kSkyDark)),
               FilterChip(
+                selectedColor: kSkyTint,
+                checkmarkColor: kSkyDark,
                 label: const Text('Pending Only'),
                 selected: _pendingOnly,
                 onSelected: (v) => setState(() => _pendingOnly = v),
@@ -3669,6 +3808,10 @@ class _PaymentsTabState extends State<PaymentsTab> {
                       title: Text(r.party['name'].toString()),
                       subtitle: Text('Pending Balance: ${fmtINR(r.balance)}'),
                       trailing: FilledButton.tonal(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: kSkyTint,
+                          foregroundColor: kSkyDark,
+                        ),
                         onPressed: () => _collectDialog(context, r.party),
                         child: const Text('Collect'),
                       ),
@@ -3694,11 +3837,12 @@ class _PaymentsTabState extends State<PaymentsTab> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           IconButton(
-                            icon: const Icon(Icons.edit_outlined),
+                            icon: const Icon(Icons.edit_outlined,
+                                color: kSkyDark),
                             onPressed: () => _editPaymentDialog(context, pay),
                           ),
                           IconButton(
-                            icon: const Icon(Icons.undo, color: Colors.amber),
+                            icon: const Icon(Icons.undo, color: kSkyPrimary),
                             onPressed: () async {
                               final next = widget.data.payments
                                   .where((e) => e['id'] != pay['id'])
