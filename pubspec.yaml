@@ -21,6 +21,7 @@ dependencies:
   timezone: ^0.9.4
 
 dev_dependencies:
+  flutter_launcher_icons: ^0.14.3
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
@@ -29,4 +30,12 @@ flutter:
   uses-material-design: true
   shaders:
     - assets/shaders/motion_blur.frag
+
+ flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "app_icon.png"
+  adaptive_icon_background: "#E0F2FE"
+  adaptive_icon_foreground: "app_icon.png"
+   
 
