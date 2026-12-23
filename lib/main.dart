@@ -180,6 +180,10 @@ class NotificationService {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: kFirebaseOptions);
+  FirebaseFirestore.instance.settings = const Settings(
+    persistenceEnabled: true,
+    cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+  );
   await NotificationService.instance.init();
   runApp(const ShyamPowerToolsApp());
 }
@@ -278,7 +282,7 @@ class _SplashGateState extends State<SplashGate> {
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(milliseconds: 550), () {
+    Future.delayed(const Duration(milliseconds: 500), () {
       if (mounted) setState(() => _done = true);
     });
   }
@@ -317,7 +321,7 @@ class _SplashGateState extends State<SplashGate> {
                       fontSize: 22,
                       fontWeight: FontWeight.w800,
                       color: kInkDark)),
-              const Text('Smooth Sky-Blue Billing',
+              const Text('Counter-First Sky-Blue Billing',
                   style:
                       TextStyle(color: kSkyDark, fontWeight: FontWeight.w600)),
             ],
@@ -1374,6 +1378,15 @@ class _HomeShellState extends State<HomeShell> {
         ...d.copyWith(ownerUid: owner, activeDeviceId: devId).toJsonMap(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content:
+                Text('Saved offline. Will sync automatically when online.'),
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1498,6 +1511,7 @@ class _HomeShellState extends State<HomeShell> {
           return const Scaffold(
               body: Center(child: CircularProgressIndicator()));
         }
+        final fromCache = snap.data?.metadata.isFromCache ?? false;
         final data = BusinessData.fromMap(snap.data?.data());
         if (currentUser != null &&
             data.ownerUid.isNotEmpty &&
@@ -1589,9 +1603,26 @@ class _HomeShellState extends State<HomeShell> {
                       size: 17, color: Colors.white),
                 ),
                 const SizedBox(width: 10),
-                Text(
-                  _saving ? '$kFirmName (Saving...)' : kFirmName,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _saving ? '$kFirmName (Saving...)' : kFirmName,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w800, fontSize: 16),
+                    ),
+                    Text(
+                      fromCache ? 'Offline Cache' : 'Cloud Synced',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: fromCache
+                            ? const Color(0xFFB45309)
+                            : const Color(0xFF0F766E),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1604,7 +1635,7 @@ class _HomeShellState extends State<HomeShell> {
             ],
           ),
           body: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
+            duration: const Duration(milliseconds: 160),
             transitionBuilder: (child, anim) =>
                 FadeTransition(opacity: anim, child: child),
             child: KeyedSubtree(key: ValueKey(_tab), child: pages[_tab]),
@@ -2014,12 +2045,12 @@ class _HomeShellState extends State<HomeShell> {
                 'netPayable': netPayable,
               };
 
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-                14, 12, 14, MediaQuery.of(ctx).viewInsets.bottom + 14),
-            child: SingleChildScrollView(
+          return SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.90,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                  14, 12, 14, MediaQuery.of(ctx).viewInsets.bottom + 12),
               child: Column(
-                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Container(
@@ -2043,8 +2074,8 @@ class _HomeShellState extends State<HomeShell> {
                         Row(
                           children: [
                             TextButton.icon(
-                              onPressed: () => setLocal(
-                                  () => showPicker = !showPicker),
+                              onPressed: () =>
+                                  setLocal(() => showPicker = !showPicker),
                               icon: Icon(
                                   showPicker
                                       ? Icons.keyboard_arrow_up
@@ -2192,11 +2223,8 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                   ],
                   const SizedBox(height: 4),
-                  // Dedicated scrollable draft items box so 7-8 items stay clean
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 270),
+                  Expanded(
                     child: ListView.builder(
-                      shrinkWrap: true,
                       itemCount: draftItems.length,
                       itemBuilder: (_, idx) {
                         final it = draftItems[idx];
@@ -2217,166 +2245,199 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: dateCtrl,
-                          style: const TextStyle(fontSize: 12.5),
-                          decoration: const InputDecoration(
-                              labelText: 'Date', isDense: true),
+                  // Sticky Footer for Totals & Actions
+                  Container(
+                    padding: const EdgeInsets.only(top: 8),
+                    decoration: const BoxDecoration(
+                      color: kSurfaceWhite,
+                      border: Border(top: BorderSide(color: kSkyBorder)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: dateCtrl,
+                                style: const TextStyle(fontSize: 12.5),
+                                decoration: const InputDecoration(
+                                    labelText: 'Date', isDense: true),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: TextField(
+                                controller: discCtrl,
+                                keyboardType: TextInputType.number,
+                                style: const TextStyle(fontSize: 12.5),
+                                decoration: const InputDecoration(
+                                    labelText: 'Disc', isDense: true),
+                                onChanged: (_) => setLocal(() {}),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: TextField(
+                                controller: transCtrl,
+                                keyboardType: TextInputType.number,
+                                style: const TextStyle(fontSize: 12.5),
+                                decoration: const InputDecoration(
+                                    labelText: 'LR/Trn', isDense: true),
+                                onChanged: (_) => setLocal(() {}),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: TextField(
-                          controller: discCtrl,
-                          keyboardType: TextInputType.number,
-                          style: const TextStyle(fontSize: 12.5),
-                          decoration: const InputDecoration(
-                              labelText: 'Disc', isDense: true),
-                          onChanged: (_) => setLocal(() {}),
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('Bill: ${fmtINR(billTotal)}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700)),
+                            Text('Net Payable: ${fmtINR(netPayable)}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: kSkyDark)),
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: TextField(
-                          controller: transCtrl,
-                          keyboardType: TextInputType.number,
-                          style: const TextStyle(fontSize: 12.5),
-                          decoration: const InputDecoration(
-                              labelText: 'LR/Trn', isDense: true),
-                          onChanged: (_) => setLocal(() {}),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                onPressed: draftItems.isEmpty
+                                    ? null
+                                    : () async {
+                                        final quote = {
+                                          ...buildDraftInvoice(),
+                                          'id':
+                                              'q_${DateTime.now().millisecondsSinceEpoch}',
+                                          'status': 'quotation',
+                                        };
+                                        await _save(d.copyWith(
+                                          quotations: [quote, ...d.quotations],
+                                        ));
+                                        if (context.mounted) {
+                                          Navigator.pop(context);
+                                        }
+                                      },
+                                child: const Text('Draft'),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 2,
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: kSkyPrimary,
+                                  foregroundColor: Colors.white,
+                                ),
+                                onPressed: (draftItems.isEmpty || _saving)
+                                    ? null
+                                    : () async {
+                                        final cleanItems = draftItems
+                                            .where((it) =>
+                                                ((it['qty'] as num?)?.toInt() ??
+                                                    0) >
+                                                0)
+                                            .toList();
+                                        if (cleanItems.isEmpty) {
+                                          ScaffoldMessenger.of(ctx)
+                                              .showSnackBar(
+                                            const SnackBar(
+                                                content: Text(
+                                                    'Enter qty > 0 for at least one item.')),
+                                          );
+                                          return;
+                                        }
+
+                                        final cleanSum = cleanItems.fold<double>(
+                                            0,
+                                            (s, e) =>
+                                                s +
+                                                ((e['amount'] as num?)
+                                                        ?.toDouble() ??
+                                                    0));
+                                        final cleanBefore =
+                                            (cleanSum - discount + transport)
+                                                .clamp(0.0, double.infinity);
+                                        final cleanTotal =
+                                            cleanBefore.roundToDouble();
+                                        final cleanRound =
+                                            cleanTotal - cleanBefore;
+
+                                        final billNo =
+                                            'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}';
+                                        final inv = <String, dynamic>{
+                                          'id':
+                                              'inv_${DateTime.now().millisecondsSinceEpoch}',
+                                          'status': 'active',
+                                          'billNo': billNo,
+                                          'biltyNo': biltyCtrl.text.trim(),
+                                          'partyId': partyId,
+                                          'partyName':
+                                              partyObj['name'].toString(),
+                                          'partyPhone':
+                                              partyObj['phone']?.toString() ??
+                                                  '',
+                                          'date': billDate,
+                                          'items': cleanItems,
+                                          'discount': discount,
+                                          'transport': transport,
+                                          'roundOff': cleanRound,
+                                          'grandTotal': cleanTotal,
+                                          'previousBalance': prevBalance,
+                                          'netPayable': cleanTotal + prevBalance,
+                                        };
+
+                                        final updatedStock = d.stock.map((s) {
+                                          final sold = cleanItems.firstWhere(
+                                            (e) => e['itemId'] == s['id'],
+                                            orElse: () => const {},
+                                          );
+                                          if (sold.isEmpty) return s;
+                                          final cur =
+                                              (s['qty'] as num?)?.toInt() ?? 0;
+                                          final used =
+                                              (sold['qty'] as num?)?.toInt() ??
+                                                  0;
+                                          return {
+                                            ...s,
+                                            'qty': (cur - used).clamp(0, 999999)
+                                          };
+                                        }).toList();
+
+                                        final updatedRates =
+                                            Map<String, JsonMap>.from(
+                                                d.partyLastRates);
+                                        for (final it in cleanItems) {
+                                          updatedRates[
+                                                  '${partyId}_${it['itemId']}'] =
+                                              {'rate': it['rate']};
+                                        }
+
+                                        await _save(d.copyWith(
+                                          stock: updatedStock,
+                                          invoices: [inv, ...d.invoices],
+                                          partyLastRates: updatedRates,
+                                          nextInvoiceSeq: d.nextInvoiceSeq + 1,
+                                        ));
+                                        if (context.mounted) {
+                                          Navigator.pop(context);
+                                          await openInvoicePreviewDialog(
+                                              context, inv);
+                                        }
+                                      },
+                                icon: const Icon(Icons.print_rounded),
+                                label: const Text('Save & Print 2× A5'),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('Bill: ${fmtINR(billTotal)}',
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                      Text('Net Payable: ${fmtINR(netPayable)}',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w800, color: kSkyDark)),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: draftItems.isEmpty
-                              ? null
-                              : () async {
-                                  final quote = {
-                                    ...buildDraftInvoice(),
-                                    'id':
-                                        'q_${DateTime.now().millisecondsSinceEpoch}',
-                                    'status': 'quotation',
-                                  };
-                                  await _save(d.copyWith(
-                                    quotations: [quote, ...d.quotations],
-                                  ));
-                                  if (context.mounted) Navigator.pop(context);
-                                },
-                          child: const Text('Draft'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 2,
-                        child: FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: kSkyPrimary,
-                            foregroundColor: Colors.white,
-                          ),
-                          onPressed: (draftItems.isEmpty || _saving)
-                              ? null
-                              : () async {
-                                  final cleanItems = draftItems
-                                      .where((it) =>
-                                          ((it['qty'] as num?)?.toInt() ?? 0) >
-                                          0)
-                                      .toList();
-                                  if (cleanItems.isEmpty) return;
-
-                                  final cleanSum = cleanItems.fold<double>(
-                                      0,
-                                      (s, e) =>
-                                          s +
-                                          ((e['amount'] as num?)?.toDouble() ??
-                                              0));
-                                  final cleanBefore =
-                                      (cleanSum - discount + transport)
-                                          .clamp(0.0, double.infinity);
-                                  final cleanTotal =
-                                      cleanBefore.roundToDouble();
-                                  final cleanRound = cleanTotal - cleanBefore;
-
-                                  final billNo =
-                                      'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}';
-                                  final inv = <String, dynamic>{
-                                    'id':
-                                        'inv_${DateTime.now().millisecondsSinceEpoch}',
-                                    'status': 'active',
-                                    'billNo': billNo,
-                                    'biltyNo': biltyCtrl.text.trim(),
-                                    'partyId': partyId,
-                                    'partyName': partyObj['name'].toString(),
-                                    'partyPhone':
-                                        partyObj['phone']?.toString() ?? '',
-                                    'date': billDate,
-                                    'items': cleanItems,
-                                    'discount': discount,
-                                    'transport': transport,
-                                    'roundOff': cleanRound,
-                                    'grandTotal': cleanTotal,
-                                    'previousBalance': prevBalance,
-                                    'netPayable': cleanTotal + prevBalance,
-                                  };
-
-                                  final updatedStock = d.stock.map((s) {
-                                    final sold = cleanItems.firstWhere(
-                                      (e) => e['itemId'] == s['id'],
-                                      orElse: () => const {},
-                                    );
-                                    if (sold.isEmpty) return s;
-                                    final cur =
-                                        (s['qty'] as num?)?.toInt() ?? 0;
-                                    final used =
-                                        (sold['qty'] as num?)?.toInt() ?? 0;
-                                    return {
-                                      ...s,
-                                      'qty': (cur - used).clamp(0, 999999)
-                                    };
-                                  }).toList();
-
-                                  final updatedRates =
-                                      Map<String, JsonMap>.from(
-                                          d.partyLastRates);
-                                  for (final it in cleanItems) {
-                                    updatedRates['${partyId}_${it['itemId']}'] =
-                                        {'rate': it['rate']};
-                                  }
-
-                                  await _save(d.copyWith(
-                                    stock: updatedStock,
-                                    invoices: [inv, ...d.invoices],
-                                    partyLastRates: updatedRates,
-                                    nextInvoiceSeq: d.nextInvoiceSeq + 1,
-                                  ));
-                                  if (context.mounted) {
-                                    Navigator.pop(context);
-                                    await openInvoicePreviewDialog(context, inv);
-                                  }
-                                },
-                          icon: const Icon(Icons.print_rounded),
-                          label: const Text('Save & Print 2× A5'),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -3162,6 +3223,24 @@ class _StockTabState extends State<StockTab> {
                         icon: const Icon(Icons.delete_outline,
                             color: Colors.redAccent),
                         onPressed: () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (_) => AlertDialog(
+                              title: Text('Delete ${s['name']}?'),
+                              content: const Text('You can Undo right after.'),
+                              actions: [
+                                TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, false),
+                                    child: const Text('Cancel')),
+                                FilledButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, true),
+                                    child: const Text('Delete')),
+                              ],
+                            ),
+                          );
+                          if (ok != true) return;
                           final prev = widget.data;
                           final next = widget.data.stock
                               .where((e) => e['id'] != s['id'])
@@ -3484,6 +3563,24 @@ class _FoldersTabState extends State<FoldersTab> {
                         icon: const Icon(Icons.delete_outline,
                             color: Colors.redAccent),
                         onPressed: () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (_) => AlertDialog(
+                              title: Text('Remove ${p['name']}?'),
+                              content: const Text('You can Undo right after.'),
+                              actions: [
+                                TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, false),
+                                    child: const Text('Cancel')),
+                                FilledButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, true),
+                                    child: const Text('Remove')),
+                              ],
+                            ),
+                          );
+                          if (ok != true) return;
                           final prev = widget.data;
                           final next = widget.data.parties
                               .where((e) => e['id'] != id)
