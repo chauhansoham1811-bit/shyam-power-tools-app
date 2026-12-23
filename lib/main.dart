@@ -1336,7 +1336,8 @@ class _HomeShellState extends State<HomeShell> {
             child: KeyedSubtree(key: ValueKey(_tab), child: pages[_tab]),
           ),
           floatingActionButton: FloatingActionButton.extended(
-            onPressed: _saving ? null : () => _openCreateInvoiceSheet(context, data),
+            onPressed:
+                _saving ? null : () => _openCreateInvoiceSheet(context, data),
             icon: const Icon(Icons.receipt_long),
             label: const Text('New Invoice'),
           ),
@@ -1399,7 +1400,8 @@ class _HomeShellState extends State<HomeShell> {
             TextField(
               controller: qCtrl,
               keyboardType: TextInputType.number,
-              decoration: InputDecoration(labelText: 'Qty (${items.first['name']})'),
+              decoration:
+                  InputDecoration(labelText: 'Qty (${items.first['name']})'),
             ),
             TextField(
               controller: rCtrl,
@@ -1642,8 +1644,8 @@ class _HomeShellState extends State<HomeShell> {
                           dense: true,
                           selected: selected,
                           title: Text(p['name'].toString()),
-                          trailing: Text(
-                              fmtINR(d.partyBalance(p['id'].toString()))),
+                          trailing:
+                              Text(fmtINR(d.partyBalance(p['id'].toString()))),
                           onTap: () => setLocal(() {
                             partyId = p['id'].toString();
                             for (var j = 0; j < draftItems.length; j++) {
@@ -1914,7 +1916,8 @@ class _HomeShellState extends State<HomeShell> {
                 style:
                     const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Text('Sales: ${fmtINR(todaySales)} | Collections: ${fmtINR(todayPaid)}'),
+            Text(
+                'Sales: ${fmtINR(todaySales)} | Collections: ${fmtINR(todayPaid)}'),
             Text(
                 'GST-Free Monthly Note ($mKey): ${monthBills.length} bills ($monthCancelled cancelled) | Net ${fmtINR(d.monthSales(mKey))}'),
             const SizedBox(height: 12),
@@ -1940,9 +1943,12 @@ class _HomeShellState extends State<HomeShell> {
                                 fontSize: 18, fontWeight: pw.FontWeight.bold)),
                         pw.Text('Today Sales: ${fmtPdfRs(todaySales)}'),
                         pw.Text('Today Collections: ${fmtPdfRs(todayPaid)}'),
-                        pw.Text('Month Bills: ${monthBills.length} (Cancelled: $monthCancelled)'),
-                        pw.Text('Month Net Sales: ${fmtPdfRs(d.monthSales(mKey))}'),
-                        pw.Text('Month Collected: ${fmtPdfRs(d.monthCollected(mKey))}'),
+                        pw.Text(
+                            'Month Bills: ${monthBills.length} (Cancelled: $monthCancelled)'),
+                        pw.Text(
+                            'Month Net Sales: ${fmtPdfRs(d.monthSales(mKey))}'),
+                        pw.Text(
+                            'Month Collected: ${fmtPdfRs(d.monthCollected(mKey))}'),
                       ],
                     ),
                   ),
@@ -2326,12 +2332,12 @@ class _DashboardTabState extends State<DashboardTab> {
       ),
     );
     if (ok != true) return;
-    final map = Map<String, JsonMap>.from(data.monthlyTargets);
+    final map = Map<String, JsonMap>.from(widget.data.monthlyTargets);
     map[mKey] = {
       'salesTarget': double.tryParse(sCtrl.text.trim()) ?? sCur,
       'collectionTarget': double.tryParse(cCtrl.text.trim()) ?? cCur,
     };
-    await widget.onSave(data.copyWith(monthlyTargets: map));
+    await widget.onSave(widget.data.copyWith(monthlyTargets: map));
   }
 }
 
