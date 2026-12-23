@@ -11,6 +11,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import 'motion_blur_layer.dart';
 
 typedef JsonMap = Map<String, dynamic>;
 
@@ -292,6 +293,7 @@ class _SplashGateState extends State<SplashGate>
   @override
   void initState() {
     super.initState();
+    MotionBlurController.load();
     _ctrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1100),
@@ -617,69 +619,324 @@ class BusinessData {
   }
 }
 
+/// Invoice PDF matching the clean minimal layout in the attached reference image.
 Future<Uint8List> buildInvoicePdfBytes(JsonMap inv) async {
   final doc = pw.Document();
-  final items = (inv['items'] as List?) ?? const [];
+  final items = ((inv['items'] as List?) ?? const [])
+      .map((e) => JsonMap.from(e as Map))
+      .toList();
   final prevDue = (inv['previousBalance'] as num?)?.toDouble() ?? 0;
   final billTotal = (inv['grandTotal'] as num?)?.toDouble() ?? 0;
   final netPayable =
       (inv['netPayable'] as num?)?.toDouble() ?? (billTotal + prevDue);
 
+  final rawDate = inv['date']?.toString() ?? '';
+  final parsedDate = DateTime.tryParse(rawDate) ?? DateTime.now();
+  final dueDate = parsedDate.add(const Duration(days: 21));
+  final displayDate = DateFormat('dd-MM-yyyy').format(parsedDate);
+  final displayDueDate = DateFormat('dd-MM-yyyy').format(dueDate);
+  final topDate = DateFormat('dd MMM yyyy').format(parsedDate);
+  final billNo = inv['billNo']?.toString() ?? '123456';
+
+  const minRows = 6;
+  final fillerCount = math.max(0, minRows - items.length);
+
+  pw.Widget dottedLine() => pw.Container(
+        height: 0.7,
+        decoration: const pw.BoxDecoration(
+          border: pw.Border(
+            bottom: pw.BorderSide(
+              color: PdfColors.grey400,
+              width: 0.7,
+              style: pw.BorderStyle.dashed,
+            ),
+          ),
+        ),
+      );
+
   doc.addPage(
     pw.Page(
       pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.fromLTRB(44, 42, 44, 44),
       build: (_) => pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
+          // Top Header: INVOICE on left, Date & Invoice No on right
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                'INVOICE',
+                style: pw.TextStyle(
+                  fontSize: 38,
+                  fontWeight: pw.FontWeight.bold,
+                  letterSpacing: 1.5,
+                  color: PdfColors.black,
+                ),
+              ),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  pw.SizedBox(height: 6),
+                  pw.Text(topDate,
+                      style: const pw.TextStyle(
+                          fontSize: 10.5, color: PdfColors.grey800)),
+                  pw.SizedBox(height: 2),
+                  pw.Text('Invoice No. $billNo',
+                      style: pw.TextStyle(
+                          fontSize: 10.5,
+                          fontStyle: pw.FontStyle.italic,
+                          color: PdfColors.grey800)),
+                ],
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 30),
+
+          // Seller Name & Bill To
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('Seller Name',
+                        style: pw.TextStyle(
+                            fontSize: 11.5, fontWeight: pw.FontWeight.bold)),
+                    pw.SizedBox(height: 8),
+                    pw.Text(kFirmName,
+                        style: const pw.TextStyle(
+                            fontSize: 10.5, color: PdfColors.grey800)),
+                    pw.SizedBox(height: 3),
+                    pw.Text(kFirmAddress,
+                        style: const pw.TextStyle(
+                            fontSize: 10.5, color: PdfColors.grey800)),
+                    pw.SizedBox(height: 3),
+                    pw.Text(kFirmPhones,
+                        style: const pw.TextStyle(
+                            fontSize: 10.5, color: PdfColors.grey800)),
+                  ],
+                ),
+              ),
+              pw.SizedBox(width: 24),
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('Bill To',
+                        style: pw.TextStyle(
+                            fontSize: 11.5, fontWeight: pw.FontWeight.bold)),
+                    pw.SizedBox(height: 8),
+                    pw.Text(inv['partyName']?.toString() ?? '',
+                        style: const pw.TextStyle(
+                            fontSize: 10.5, color: PdfColors.grey800)),
+                    if ((inv['partyPhone']?.toString() ?? '').isNotEmpty) ...[
+                      pw.SizedBox(height: 3),
+                      pw.Text(inv['partyPhone'].toString(),
+                          style: const pw.TextStyle(
+                              fontSize: 10.5, color: PdfColors.grey800)),
+                    ],
+                    if ((inv['biltyNo']?.toString() ?? '').isNotEmpty) ...[
+                      pw.SizedBox(height: 3),
+                      pw.Text('Bilty / LR: ${inv['biltyNo']}',
+                          style: const pw.TextStyle(
+                              fontSize: 10.5, color: PdfColors.grey800)),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 28),
+          pw.Divider(color: PdfColors.grey400, thickness: 0.8),
+          pw.SizedBox(height: 14),
+
+          // Metadata block
+          pw.Row(
+            children: [
+              pw.SizedBox(
+                width: 90,
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('Invoice #',
+                        style: const pw.TextStyle(fontSize: 10.5)),
+                    pw.SizedBox(height: 4),
+                    pw.Text('Date', style: const pw.TextStyle(fontSize: 10.5)),
+                    pw.SizedBox(height: 4),
+                    pw.Text('Due Date',
+                        style: const pw.TextStyle(fontSize: 10.5)),
+                  ],
+                ),
+              ),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(billNo, style: const pw.TextStyle(fontSize: 10.5)),
+                  pw.SizedBox(height: 4),
+                  pw.Text(displayDate,
+                      style: const pw.TextStyle(fontSize: 10.5)),
+                  pw.SizedBox(height: 4),
+                  pw.Text(displayDueDate,
+                      style: const pw.TextStyle(fontSize: 10.5)),
+                ],
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 24),
+
+          // Table Header
           pw.Container(
-            width: double.infinity,
-            padding: const pw.EdgeInsets.all(14),
-            color: PdfColors.grey900,
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
+            padding: const pw.EdgeInsets.symmetric(vertical: 8),
+            decoration: const pw.BoxDecoration(
+              border: pw.Border(
+                top: pw.BorderSide(color: PdfColors.black, width: 1.2),
+                bottom: pw.BorderSide(color: PdfColors.black, width: 1.2),
+              ),
+            ),
+            child: pw.Row(
               children: [
-                pw.Text(kFirmName,
-                    style: pw.TextStyle(
-                        color: PdfColors.amber,
-                        fontSize: 20,
-                        fontWeight: pw.FontWeight.bold)),
-                pw.Text('$kFirmAddress | $kFirmPhones',
-                    style: const pw.TextStyle(
-                        color: PdfColors.white, fontSize: 10)),
+                pw.Expanded(
+                  flex: 5,
+                  child: pw.Text('DESCRIPTION',
+                      style: pw.TextStyle(
+                          fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                ),
+                pw.Expanded(
+                  flex: 2,
+                  child: pw.Text('QTY',
+                      textAlign: pw.TextAlign.center,
+                      style: pw.TextStyle(
+                          fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                ),
+                pw.Expanded(
+                  flex: 2,
+                  child: pw.Text('UNIT PRICE',
+                      textAlign: pw.TextAlign.center,
+                      style: pw.TextStyle(
+                          fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                ),
+                pw.Expanded(
+                  flex: 2,
+                  child: pw.Text('AMOUNT',
+                      textAlign: pw.TextAlign.right,
+                      style: pw.TextStyle(
+                          fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                ),
               ],
             ),
           ),
-          pw.SizedBox(height: 12),
-          pw.Text(
-              'Invoice: ${inv['billNo']}  |  Party: ${inv['partyName']}  |  Date: ${inv['date']}'),
-          if ((inv['biltyNo']?.toString() ?? '').isNotEmpty)
-            pw.Text('Bilty / LR No: ${inv['biltyNo']}'),
+
+          // Line items
+          ...items.map((e) {
+            final qty = e['qty'] ?? 0;
+            final rate = (e['rate'] as num?) ?? 0;
+            final amt = (e['amount'] as num?) ?? 0;
+            return pw.Column(
+              children: [
+                pw.Padding(
+                  padding: const pw.EdgeInsets.symmetric(vertical: 10),
+                  child: pw.Row(
+                    children: [
+                      pw.Expanded(
+                        flex: 5,
+                        child: pw.Text(e['name']?.toString() ?? '',
+                            style: const pw.TextStyle(fontSize: 10.5)),
+                      ),
+                      pw.Expanded(
+                        flex: 2,
+                        child: pw.Text('$qty',
+                            textAlign: pw.TextAlign.center,
+                            style: const pw.TextStyle(fontSize: 10.5)),
+                      ),
+                      pw.Expanded(
+                        flex: 2,
+                        child: pw.Text(fmtINR(rate),
+                            textAlign: pw.TextAlign.center,
+                            style: const pw.TextStyle(fontSize: 10.5)),
+                      ),
+                      pw.Expanded(
+                        flex: 2,
+                        child: pw.Text(fmtINR(amt),
+                            textAlign: pw.TextAlign.right,
+                            style: const pw.TextStyle(fontSize: 10.5)),
+                      ),
+                    ],
+                  ),
+                ),
+                dottedLine(),
+              ],
+            );
+          }),
+
+          // Clean blank rows to match reference look
+          ...List.generate(
+            fillerCount,
+            (_) => pw.Column(
+              children: [
+                pw.SizedBox(height: 30),
+                dottedLine(),
+              ],
+            ),
+          ),
+
+          pw.SizedBox(height: 18),
+          pw.Divider(color: PdfColors.black, thickness: 1.2),
           pw.SizedBox(height: 10),
-          pw.TableHelper.fromTextArray(
-            headers: ['Item', 'Category', 'Qty', 'Rate', 'Amount'],
-            data: items
-                .map((e) => [
-                      '${e['name']}',
-                      '${e['category'] ?? 'Tools'}',
-                      '${e['qty']}',
-                      fmtINR((e['rate'] as num?) ?? 0),
-                      fmtINR((e['amount'] as num?) ?? 0),
-                    ])
-                .toList(),
-          ),
-          pw.SizedBox(height: 12),
-          pw.Align(
-            alignment: pw.Alignment.centerRight,
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.end,
-              children: [
-                pw.Text('Current Bill: ${fmtINR(billTotal)}'),
-                pw.Text('Previous Pending: ${fmtINR(prevDue)}'),
-                pw.Text('Final Net Payable: ${fmtINR(netPayable)}',
-                    style: pw.TextStyle(
-                        fontSize: 14, fontWeight: pw.FontWeight.bold)),
-              ],
-            ),
+
+          // Subtotal + Balance summary
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.end,
+            children: [
+              pw.SizedBox(
+                width: 220,
+                child: pw.Column(
+                  children: [
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Text('SUBTOTAL',
+                            style: pw.TextStyle(
+                                fontSize: 10.5, fontWeight: pw.FontWeight.bold)),
+                        pw.Text(fmtINR(billTotal),
+                            style: pw.TextStyle(
+                                fontSize: 10.5, fontWeight: pw.FontWeight.bold)),
+                      ],
+                    ),
+                    pw.SizedBox(height: 6),
+                    dottedLine(),
+                    if (prevDue > 0) ...[
+                      pw.SizedBox(height: 8),
+                      pw.Row(
+                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                        children: [
+                          pw.Text('PREVIOUS DUE',
+                              style: const pw.TextStyle(
+                                  fontSize: 9.5, color: PdfColors.grey700)),
+                          pw.Text(fmtINR(prevDue),
+                              style: const pw.TextStyle(
+                                  fontSize: 9.5, color: PdfColors.grey700)),
+                        ],
+                      ),
+                      pw.SizedBox(height: 6),
+                      pw.Row(
+                        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                        children: [
+                          pw.Text('NET PAYABLE',
+                              style: pw.TextStyle(
+                                  fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                          pw.Text(fmtINR(netPayable),
+                              style: pw.TextStyle(
+                                  fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -905,15 +1162,9 @@ class _HomeShellState extends State<HomeShell> {
           body: AnimatedSwitcher(
             duration: const Duration(milliseconds: 360),
             switchInCurve: Curves.easeOutCubic,
-            transitionBuilder: (child, anim) => FadeTransition(
-              opacity: anim,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0.06, 0),
-                  end: Offset.zero,
-                ).animate(anim),
-                child: child,
-              ),
+            transitionBuilder: (child, anim) => MotionBlurTransition(
+              animation: anim,
+              child: child,
             ),
             child: KeyedSubtree(key: ValueKey(_tab), child: pages[_tab]),
           ),
@@ -1054,6 +1305,7 @@ class _HomeShellState extends State<HomeShell> {
                           final bytes = await buildInvoicePdfBytes({
                             'billNo': 'SPT-${d.nextInvoiceSeq}',
                             'partyName': partyObj['name'],
+                            'partyPhone': partyObj['phone'] ?? '',
                             'date': DateFormat('yyyy-MM-dd')
                                 .format(DateTime.now()),
                             'biltyNo': biltyCtrl.text.trim(),
@@ -1236,6 +1488,7 @@ class _HomeShellState extends State<HomeShell> {
                               'biltyNo': biltyCtrl.text.trim(),
                               'partyId': partyId,
                               'partyName': partyObj['name'].toString(),
+                              'partyPhone': partyObj['phone']?.toString() ?? '',
                               'date': DateFormat('yyyy-MM-dd')
                                   .format(DateTime.now()),
                               'items': draftItems,
@@ -1652,6 +1905,7 @@ class StockTab extends StatefulWidget {
 class _StockTabState extends State<StockTab> {
   String _category = 'All';
   String _velocity = 'all';
+  String _searchQuery = '';
 
   @override
   Widget build(BuildContext context) {
@@ -1667,7 +1921,10 @@ class _StockTabState extends State<StockTab> {
       }
     }
 
+    final q = _searchQuery.trim().toLowerCase();
     final filtered = widget.data.stock.where((s) {
+      final name = s['name']?.toString().toLowerCase() ?? '';
+      if (q.isNotEmpty && !name.contains(q)) return false;
       final cat = s['category']?.toString() ?? 'Tools';
       if (_category != 'All' && cat != _category) return false;
       final sold = soldMap[s['id']?.toString() ?? ''] ?? 0;
@@ -1680,6 +1937,16 @@ class _StockTabState extends State<StockTab> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+          child: TextField(
+            decoration: const InputDecoration(
+              labelText: 'Search Stock Item by Name',
+              prefixIcon: Icon(Icons.search),
+            ),
+            onChanged: (v) => setState(() => _searchQuery = v),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
           child: Row(
             children: [
               Expanded(
