@@ -738,9 +738,10 @@ class _DraftItemTileState extends State<_DraftItemTile> {
 
   @override
   Widget build(BuildContext context) {
+    final isManual = widget.item['manual'] == true;
     final qty = (widget.item['qty'] as num?)?.toInt() ?? 0;
     final rate = (widget.item['rate'] as num?)?.toDouble() ?? 0;
-    final overStock = qty > widget.availableStock;
+    final overStock = !isManual && qty > widget.availableStock;
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 2),
@@ -759,7 +760,9 @@ class _DraftItemTileState extends State<_DraftItemTile> {
             children: [
               Expanded(
                 child: Text(
-                  '${widget.item['name']} · Stk:${widget.availableStock}',
+                  isManual
+                      ? '${widget.item['name']} · Manual'
+                      : '${widget.item['name']} · Stk:${widget.availableStock}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -1450,6 +1453,7 @@ class _HomeShellState extends State<HomeShell> {
       for (final s in currentStock) s['id'].toString(): JsonMap.from(s)
     };
     for (final it in items) {
+      if (it['manual'] == true) continue;
       final id = it['itemId']?.toString() ?? '';
       final qty = (it['qty'] as num?)?.toInt() ?? 0;
       if (id.isNotEmpty && map.containsKey(id)) {
@@ -1821,6 +1825,7 @@ class _HomeShellState extends State<HomeShell> {
 
     final oldQtyById = <String, int>{};
     for (final it in items) {
+      if (it['manual'] == true) continue;
       final id = it['itemId']?.toString() ?? '';
       oldQtyById[id] =
           (oldQtyById[id] ?? 0) + ((it['qty'] as num?)?.toInt() ?? 0);
@@ -1905,6 +1910,7 @@ class _HomeShellState extends State<HomeShell> {
 
     final newQtyById = <String, int>{};
     for (final it in cleanItems) {
+      if (it['manual'] == true) continue;
       final id = it['itemId']?.toString() ?? '';
       newQtyById[id] =
           (newQtyById[id] ?? 0) + ((it['qty'] as num?)?.toInt() ?? 0);
@@ -1975,11 +1981,94 @@ class _HomeShellState extends State<HomeShell> {
     await _save(d.copyWith(nextInvoiceSeq: nextSeq));
   }
 
+  Future<void> _openManualItemDialog(
+    BuildContext context,
+    void Function(JsonMap) onAddManual,
+  ) async {
+    final nameCtrl = TextEditingController();
+    final hsnCtrl = TextEditingController();
+    final qtyCtrl = TextEditingController(text: '1');
+    final rateCtrl = TextEditingController();
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Add Manual Item (No Stock Cut)'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Item / Part Name',
+                hintText: 'e.g. Armature pulled from new machine',
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: hsnCtrl,
+              decoration: const InputDecoration(labelText: 'Code / HSN (Optional)'),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: qtyCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Qty'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: rateCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Rate'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Add to Bill'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final name = nameCtrl.text.trim();
+    final qty = (int.tryParse(qtyCtrl.text.trim()) ?? 0).clamp(1, 999999);
+    final rate = (double.tryParse(rateCtrl.text.trim()) ?? 0)
+        .clamp(0.0, 99999999.0);
+    if (name.isEmpty) return;
+
+    onAddManual({
+      'itemId': 'manual_${DateTime.now().microsecondsSinceEpoch}',
+      'manual': true,
+      'name': name,
+      'hsn': hsnCtrl.text.trim(),
+      'category': 'Manual',
+      'qty': qty,
+      'rate': rate,
+      'amount': qty * rate,
+    });
+  }
+
   Future<void> _openCreateInvoiceSheet(
       BuildContext context, BusinessData d) async {
-    if (d.parties.isEmpty || d.stock.isEmpty) {
+    if (d.parties.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add at least one Party and Stock item.')),
+        const SnackBar(content: Text('Add at least one Party first.')),
       );
       return;
     }
@@ -2017,6 +2106,7 @@ class _HomeShellState extends State<HomeShell> {
       } else {
         draftItems.add({
           'itemId': itemId,
+          'manual': false,
           'name': stockItem['name'].toString(),
           'hsn': stockItem['hsn']?.toString() ?? '',
           'category': stockItem['category']?.toString() ?? 'Tools',
@@ -2027,7 +2117,9 @@ class _HomeShellState extends State<HomeShell> {
       }
     }
 
-    addDraft(d.stock.first);
+    if (d.stock.isNotEmpty) {
+      addDraft(d.stock.first);
+    }
 
     await showModalBottomSheet(
       context: context,
@@ -2123,6 +2215,16 @@ class _HomeShellState extends State<HomeShell> {
                         Row(
                           children: [
                             TextButton.icon(
+                              onPressed: () => _openManualItemDialog(
+                                ctx,
+                                (item) => setLocal(() => draftItems.add(item)),
+                              ),
+                              icon: const Icon(Icons.edit_note_rounded,
+                                  size: 18, color: kSkyDark),
+                              label: const Text('Manual',
+                                  style: TextStyle(color: kSkyDark)),
+                            ),
+                            TextButton.icon(
                               onPressed: () =>
                                   setLocal(() => showPicker = !showPicker),
                               icon: Icon(
@@ -2131,7 +2233,7 @@ class _HomeShellState extends State<HomeShell> {
                                       : Icons.add_circle_outline,
                                   size: 18,
                                   color: kSkyDark),
-                              label: Text(showPicker ? 'Hide Add' : 'Add Item',
+                              label: Text(showPicker ? 'Hide' : 'Stock',
                                   style: const TextStyle(color: kSkyDark)),
                             ),
                             IconButton(
@@ -2211,7 +2313,7 @@ class _HomeShellState extends State<HomeShell> {
                       controller: searchCtrl,
                       style: const TextStyle(fontSize: 13),
                       decoration: const InputDecoration(
-                        labelText: 'Search Item to Add',
+                        labelText: 'Search Stock Item to Add',
                         prefixIcon: Icon(Icons.search, size: 18),
                         isDense: true,
                       ),
@@ -2442,7 +2544,9 @@ class _HomeShellState extends State<HomeShell> {
 
                                         final updatedStock = d.stock.map((s) {
                                           final sold = cleanItems.firstWhere(
-                                            (e) => e['itemId'] == s['id'],
+                                            (e) =>
+                                                e['manual'] != true &&
+                                                e['itemId'] == s['id'],
                                             orElse: () => const {},
                                           );
                                           if (sold.isEmpty) return s;
@@ -2461,6 +2565,7 @@ class _HomeShellState extends State<HomeShell> {
                                             Map<String, JsonMap>.from(
                                                 d.partyLastRates);
                                         for (final it in cleanItems) {
+                                          if (it['manual'] == true) continue;
                                           updatedRates[
                                                   '${partyId}_${it['itemId']}'] =
                                               {'rate': it['rate']};
@@ -3066,6 +3171,7 @@ class _StockTabState extends State<StockTab> {
       if (d == null) continue;
       for (final it in ((inv['items'] as List?) ?? const [])) {
         final m = JsonMap.from(it as Map);
+        if (m['manual'] == true) continue;
         final id = m['itemId']?.toString() ?? '';
         final qty = (m['qty'] as num?)?.toInt() ?? 0;
         if (!d.isBefore(cutoff30)) {
