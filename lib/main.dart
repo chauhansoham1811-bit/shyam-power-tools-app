@@ -21,7 +21,6 @@ const String kFirmAddress = 'Katargam, Surat - 395004';
 const String kFirmPhones = '93289 40531 | 94262 32123';
 const String kDocPath = 'businesses/shyam_power_tools';
 
-// Shortcut UID -> Email mapping so you don't need to type the full email
 const String kDefaultUserId = 'soham';
 const String kDefaultEmail = 'chauhansoham1811@gmail.com';
 
@@ -410,9 +409,9 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final email = _resolveEmail(_uidCtrl.text);
       await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
-      setState(() => _info = 'Password reset link $email પર મોકલી દીધી છે.');
+      setState(() => _info = 'Password reset link sent to $email.');
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? 'Reset link મોકલવામાં ભૂલ આવી.');
+      setState(() => _error = e.message ?? 'Failed to send reset link.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -472,7 +471,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     TextField(
                       controller: _uidCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'User ID (or Email)',
+                        labelText: 'User ID or Email',
                         hintText: 'soham',
                         prefixIcon: Icon(Icons.person_outline_rounded),
                       ),
@@ -2171,7 +2170,7 @@ class _HomeShellState extends State<HomeShell> {
     final discCtrl = TextEditingController(text: '0');
     final transCtrl = TextEditingController(text: '0');
     final searchCtrl = TextEditingController();
-    final draftItems = <JsonMap>[]; // Starts empty (no auto-added item)
+    final draftItems = <JsonMap>[];
     bool showPicker = true;
 
     double rateForPartyItem(String pId, JsonMap stockItem) {
@@ -2464,7 +2463,7 @@ class _HomeShellState extends State<HomeShell> {
                     child: draftItems.isEmpty
                         ? const Center(
                             child: Text(
-                              'ઉપરથી Stock item પસંદ કરો અથવા "Manual" બટન દબાવો.',
+                              'Select a stock item above or tap "Manual" to add a line item.',
                               style: TextStyle(color: kInkMuted),
                               textAlign: TextAlign.center,
                             ),
