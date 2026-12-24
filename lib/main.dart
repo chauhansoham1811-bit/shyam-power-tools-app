@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
@@ -2008,7 +2009,8 @@ class _HomeShellState extends State<HomeShell> {
             const SizedBox(height: 8),
             TextField(
               controller: hsnCtrl,
-              decoration: const InputDecoration(labelText: 'Code / HSN (Optional)'),
+              decoration:
+                  const InputDecoration(labelText: 'Code / HSN (Optional)'),
             ),
             const SizedBox(height: 8),
             Row(
@@ -3930,6 +3932,15 @@ class _FoldersTabState extends State<FoldersTab> {
         TextEditingController(text: existing?['phone']?.toString() ?? '');
     final openCtrl = TextEditingController(
         text: (existing?['openingBalance'] ?? 0).toString());
+
+    String cleanPhone(String raw) {
+      var digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+      if (digits.startsWith('91') && digits.length > 10) {
+        digits = digits.substring(digits.length - 10);
+      }
+      return digits;
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -3940,10 +3951,33 @@ class _FoldersTabState extends State<FoldersTab> {
             TextField(
                 controller: nameCtrl,
                 decoration: const InputDecoration(labelText: 'Party Name')),
-            TextField(
-                controller: phoneCtrl,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Phone')),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: phoneCtrl,
+                    keyboardType: TextInputType.text,
+                    enableInteractiveSelection: true,
+                    decoration: const InputDecoration(labelText: 'Phone'),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton.filledTonal(
+                  tooltip: 'Paste & Clean Digits',
+                  icon: const Icon(Icons.content_paste_go_rounded),
+                  onPressed: () async {
+                    final clip = await Clipboard.getData(Clipboard.kTextPlain);
+                    final source =
+                        (clip?.text?.trim().isNotEmpty ?? false)
+                            ? clip!.text!
+                            : phoneCtrl.text;
+                    phoneCtrl.text = cleanPhone(source);
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
             TextField(
                 controller: openCtrl,
                 keyboardType: TextInputType.number,
@@ -3966,7 +4000,7 @@ class _FoldersTabState extends State<FoldersTab> {
     final nextParty = <String, dynamic>{
       'id': existing?['id'] ?? 'p_${DateTime.now().millisecondsSinceEpoch}',
       'name': nameCtrl.text.trim(),
-      'phone': phoneCtrl.text.trim(),
+      'phone': cleanPhone(phoneCtrl.text),
       'openingBalance': double.tryParse(openCtrl.text.trim()) ?? 0,
     };
 
