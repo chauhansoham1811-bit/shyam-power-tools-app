@@ -136,7 +136,7 @@ Future<bool> openWhatsAppDirect({
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'WhatsApp સીધું ખૂલ્યું નહીં. મેસેજ Copy થઈ ગયો છે.',
+          'Could not open WhatsApp directly. Message copied to clipboard.',
         ),
       ),
     );
@@ -502,9 +502,9 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       final email = _resolveEmail(_uidCtrl.text);
       await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
-      setState(() => _info = 'Password reset link $email પર મોકલી દીધી છે.');
+      setState(() => _info = 'Password reset link sent to $email.');
     } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? 'Reset link મોકલવામાં ભૂલ આવી.');
+      setState(() => _error = e.message ?? 'Failed to send password reset link.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -1194,7 +1194,7 @@ pw.Widget _invoiceSlip(
               child: pw.Transform.rotate(
                 angle: -0.35,
                 child: pw.Text(
-                  'ESTIMATE / KACHA BILL',
+                  'ESTIMATE / ROUGH BILL',
                   style: pw.TextStyle(
                     fontSize: compact ? 22 : 42,
                     fontWeight: pw.FontWeight.bold,
@@ -1842,7 +1842,7 @@ class _HomeShellState extends State<HomeShell> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Enter 4-Digit App PIN'),
+        title: const Text('Enter App PIN'),
         content: TextField(
           controller: ctrl,
           obscureText: true,
@@ -1933,7 +1933,7 @@ class _HomeShellState extends State<HomeShell> {
                 color: kSkyDark,
               ),
               title: const Text('Mute Counter Sound'),
-              subtitle: const Text('Save / Warning sound off'),
+              subtitle: const Text('Turn off save and warning sounds'),
               value: data.muteSound,
               onChanged: (val) async {
                 CounterFeedback.soundEnabled = !val;
@@ -2873,7 +2873,7 @@ class _HomeShellState extends State<HomeShell> {
                 builder: (_) => AlertDialog(
                   title: const Text('Unsaved Bill'),
                   content: Text(
-                    'તમારા બિલમાં ${draftItems.length} item(s) છે. શું કરવું છે?',
+                    'Your bill has ${draftItems.length} item(s). What would you like to do?',
                   ),
                   actions: [
                     TextButton(
@@ -2988,7 +2988,7 @@ class _HomeShellState extends State<HomeShell> {
                             value: 'tax_free', label: Text('Tax-Free Bill')),
                         ButtonSegment(
                             value: 'estimate',
-                            label: Text('Estimate / Kacha')),
+                            label: Text('Estimate / Rough')),
                       ],
                     ),
                     if (hasDuplicateBill)
@@ -3163,7 +3163,7 @@ class _HomeShellState extends State<HomeShell> {
                       child: draftItems.isEmpty
                           ? const Center(
                               child: Text(
-                                'ઉપરથી Stock item પસંદ કરો અથવા "Manual" બટન દબાવો.',
+                                'Select a Stock item above or tap the "Manual" button.',
                                 style: TextStyle(color: kInkMuted),
                                 textAlign: TextAlign.center,
                               ),
@@ -3323,7 +3323,7 @@ class _HomeShellState extends State<HomeShell> {
                                                 title: const Text(
                                                     '₹0 Rate Warning!'),
                                                 content: Text(
-                                                  '${zeroItems.length} item(s) નો Rate ₹0 છે:\n${zeroItems.map((e) => e['name']).join(', ')}\n\nશું ખરેખર Save કરવું છે?',
+                                                  '${zeroItems.length} item(s) have a ₹0 rate:\n${zeroItems.map((e) => e['name']).join(', ')}\n\nAre you sure you want to save?',
                                                 ),
                                                 actions: [
                                                   TextButton(
