@@ -1114,9 +1114,10 @@ Future<Uint8List> buildInvoicePdfBytes(
 
   if (format == PrintFormat.a4Duplicate) {
     final chunks = _chunkItems(allItems, 18);
-    int runningStart = 0;
+    int startIdx = 0;
     for (int i = 0; i < chunks.length; i++) {
       final chunk = chunks[i];
+      final currentStart = startIdx;
       final isLast = i == chunks.length - 1;
       doc.addPage(
         pw.Page(
@@ -1128,7 +1129,7 @@ Future<Uint8List> buildInvoicePdfBytes(
                 child: _invoiceSlip(
                   inv,
                   chunk,
-                  startIndex: runningStart,
+                  startIndex: currentStart,
                   pageNo: i + 1,
                   totalPages: chunks.length,
                   showTotals: isLast,
@@ -1148,7 +1149,7 @@ Future<Uint8List> buildInvoicePdfBytes(
                 child: _invoiceSlip(
                   inv,
                   chunk,
-                  startIndex: runningStart,
+                  startIndex: currentStart,
                   pageNo: i + 1,
                   totalPages: chunks.length,
                   showTotals: isLast,
@@ -1160,7 +1161,7 @@ Future<Uint8List> buildInvoicePdfBytes(
           ),
         ),
       );
-      runningStart += chunk.length;
+      startIdx += chunk.length;
     }
   } else {
     final compact = format == PrintFormat.thermal80 || format == PrintFormat.a5;
@@ -1168,9 +1169,10 @@ Future<Uint8List> buildInvoicePdfBytes(
         ? 25
         : (format == PrintFormat.a5 ? 24 : 36);
     final chunks = _chunkItems(allItems, chunkSize);
-    int runningStart = 0;
+    int startIdx = 0;
     for (int i = 0; i < chunks.length; i++) {
       final chunk = chunks[i];
+      final currentStart = startIdx;
       final isLast = i == chunks.length - 1;
       doc.addPage(
         pw.Page(
@@ -1179,7 +1181,7 @@ Future<Uint8List> buildInvoicePdfBytes(
           build: (_) => _invoiceSlip(
             inv,
             chunk,
-            startIndex: runningStart,
+            startIndex: currentStart,
             pageNo: i + 1,
             totalPages: chunks.length,
             showTotals: isLast,
@@ -1189,7 +1191,7 @@ Future<Uint8List> buildInvoicePdfBytes(
           ),
         ),
       );
-      runningStart += chunk.length;
+      startIdx += chunk.length;
     }
   }
   return doc.save();
