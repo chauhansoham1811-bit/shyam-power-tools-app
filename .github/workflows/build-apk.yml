@@ -65,6 +65,10 @@ jobs:
             done
           fi
 
+      - name: Add WhatsApp queries to AndroidManifest
+        run: python3 -c 'from pathlib import Path; p=Path("android/app/src/main/AndroidManifest.xml"); t=p.read_text() if p.exists() else ""; q="    <queries><intent><action android:name=\"android.intent.action.VIEW\"/><data android:scheme=\"https\"/></intent><package android:name=\"com.whatsapp\"/><package android:name=\"com.whatsapp.w4b\"/></queries>\n"; p.write_text(t.replace("<application", q+"<application", 1) if (p.exists() and "com.whatsapp" not in t) else t)'
+
+
       - name: Get dependencies
         run: flutter pub get
 
