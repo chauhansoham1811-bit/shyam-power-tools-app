@@ -21,6 +21,10 @@ const String kFirmAddress = 'Katargam, Surat - 395004';
 const String kFirmPhones = '93289 40531 | 94262 32123';
 const String kDocPath = 'businesses/shyam_power_tools';
 
+// Shortcut UID -> Email mapping so you don't need to type the full email
+const String kDefaultUserId = 'soham';
+const String kDefaultEmail = 'chauhansoham1811@gmail.com';
+
 const Color kBgWhite = Color(0xFFF8FBFF);
 const Color kSurfaceWhite = Color(0xFFFFFFFF);
 const Color kSkyTint = Color(0xFFE0F2FE);
@@ -360,19 +364,34 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _emailCtrl = TextEditingController(text: 'chauhansoham1811@gmail.com');
+  final _uidCtrl = TextEditingController(text: kDefaultUserId);
   final _passCtrl = TextEditingController();
   bool _loading = false;
+  bool _obscurePassword = true;
   String? _error;
+  String? _info;
+
+  String _resolveEmail(String raw) {
+    final v = raw.trim().toLowerCase();
+    if (v.isEmpty || v == kDefaultUserId || v == 'sohamchauhan') {
+      return kDefaultEmail;
+    }
+    if (!v.contains('@')) {
+      return kDefaultEmail;
+    }
+    return raw.trim();
+  }
 
   Future<void> _signIn() async {
     setState(() {
       _loading = true;
       _error = null;
+      _info = null;
     });
     try {
+      final email = _resolveEmail(_uidCtrl.text);
       await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _emailCtrl.text.trim(),
+        email: email,
         password: _passCtrl.text,
       );
     } on FirebaseAuthException catch (e) {
@@ -380,6 +399,30 @@ class _LoginScreenState extends State<LoginScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _forgotPassword() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      final email = _resolveEmail(_uidCtrl.text);
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      setState(() => _info = 'Password reset link $email પર મોકલી દીધી છે.');
+    } on FirebaseAuthException catch (e) {
+      setState(() => _error = e.message ?? 'Reset link મોકલવામાં ભૂલ આવી.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _uidCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
   }
 
   @override
@@ -413,18 +456,63 @@ class _LoginScreenState extends State<LoginScreen> {
                             color: kSkyDark, fontWeight: FontWeight.w600)),
                     const SizedBox(height: 16),
                     if (_error != null)
-                      Text(_error!,
-                          style: const TextStyle(color: Colors.redAccent)),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(_error!,
+                            style: const TextStyle(color: Colors.redAccent)),
+                      ),
+                    if (_info != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Text(_info!,
+                            style: const TextStyle(
+                                color: Color(0xFF047857),
+                                fontWeight: FontWeight.w600)),
+                      ),
                     TextField(
-                        controller: _emailCtrl,
-                        decoration: const InputDecoration(labelText: 'Email')),
+                      controller: _uidCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'User ID (or Email)',
+                        hintText: 'soham',
+                        prefixIcon: Icon(Icons.person_outline_rounded),
+                      ),
+                    ),
                     const SizedBox(height: 10),
                     TextField(
                       controller: _passCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(labelText: 'Password'),
+                      obscureText: _obscurePassword,
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        prefixIcon: const Icon(Icons.lock_outline_rounded),
+                        suffixIcon: IconButton(
+                          tooltip: _obscurePassword
+                              ? 'Show Password'
+                              : 'Hide Password',
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                          onPressed: () => setState(
+                            () => _obscurePassword = !_obscurePassword,
+                          ),
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 16),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: _loading ? null : _forgotPassword,
+                        child: const Text(
+                          'Forgot Password?',
+                          style: TextStyle(
+                            color: kSkyDark,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
                     FilledButton(
                       style: FilledButton.styleFrom(
                         backgroundColor: kSkyPrimary,
@@ -2083,7 +2171,7 @@ class _HomeShellState extends State<HomeShell> {
     final discCtrl = TextEditingController(text: '0');
     final transCtrl = TextEditingController(text: '0');
     final searchCtrl = TextEditingController();
-    final draftItems = <JsonMap>[];
+    final draftItems = <JsonMap>[]; // Starts empty (no auto-added item)
     bool showPicker = true;
 
     double rateForPartyItem(String pId, JsonMap stockItem) {
@@ -2117,10 +2205,6 @@ class _HomeShellState extends State<HomeShell> {
           'amount': rate,
         });
       }
-    }
-
-    if (d.stock.isNotEmpty) {
-      addDraft(d.stock.first);
     }
 
     await showModalBottomSheet(
@@ -2377,25 +2461,34 @@ class _HomeShellState extends State<HomeShell> {
                   ],
                   const SizedBox(height: 4),
                   Expanded(
-                    child: ListView.builder(
-                      itemCount: draftItems.length,
-                      itemBuilder: (_, idx) {
-                        final it = draftItems[idx];
-                        final stockObj = d.stock.firstWhere(
-                          (s) => s['id'] == it['itemId'],
-                          orElse: () => const {'qty': 0},
-                        );
-                        final avail = (stockObj['qty'] as num?)?.toInt() ?? 0;
-                        return _DraftItemTile(
-                          key: ValueKey('draft_${it['itemId']}_$partyId'),
-                          item: it,
-                          availableStock: avail,
-                          onChanged: () => setLocal(() {}),
-                          onRemove: () =>
-                              setLocal(() => draftItems.removeAt(idx)),
-                        );
-                      },
-                    ),
+                    child: draftItems.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'ઉપરથી Stock item પસંદ કરો અથવા "Manual" બટન દબાવો.',
+                              style: TextStyle(color: kInkMuted),
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: draftItems.length,
+                            itemBuilder: (_, idx) {
+                              final it = draftItems[idx];
+                              final stockObj = d.stock.firstWhere(
+                                (s) => s['id'] == it['itemId'],
+                                orElse: () => const {'qty': 0},
+                              );
+                              final avail =
+                                  (stockObj['qty'] as num?)?.toInt() ?? 0;
+                              return _DraftItemTile(
+                                key: ValueKey('draft_${it['itemId']}_$partyId'),
+                                item: it,
+                                availableStock: avail,
+                                onChanged: () => setLocal(() {}),
+                                onRemove: () =>
+                                    setLocal(() => draftItems.removeAt(idx)),
+                              );
+                            },
+                          ),
                   ),
                   const SizedBox(height: 6),
                   Container(
@@ -3659,94 +3752,146 @@ class _FoldersTabState extends State<FoldersTab> {
               final settled = bal <= 0;
 
               return Card(
-                child: ListTile(
-                  leading:
-                      const Icon(Icons.folder_rounded, color: kSkyPrimary),
-                  title: Row(
-                    children: [
-                      Flexible(child: Text(p['name'].toString())),
-                      if (settled) ...[
-                        const SizedBox(width: 6),
-                        const Chip(
-                          backgroundColor: Color(0xFFECFDF5),
-                          side: BorderSide(color: Color(0xFFA7F3D0)),
-                          label: Text('Settled',
-                              style: TextStyle(
-                                  fontSize: 10, color: Color(0xFF047857))),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ],
-                    ],
-                  ),
-                  subtitle: Text(
-                      '${bills.length} Bills | Avg ${avgDays.toStringAsFixed(0)}d | Bal: ${fmtINR(bal)}'),
+                margin: const EdgeInsets.symmetric(vertical: 5),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(18),
                   onTap: () => _openPartyLedgerSheet(
                       context, p, bills, pays, returns, bal),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        icon: const Icon(Icons.edit_outlined, color: kSkyDark),
-                        onPressed: () => _partyDialog(context, p),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.assignment_return_outlined,
-                            color: kInkMuted),
-                        onPressed: () => _creditNoteDialog(context, p),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.picture_as_pdf,
-                            color: kSkyPrimary),
-                        onPressed: () async {
-                          final bytes = await buildPartyLedgerPdfBytes(
-                            p,
-                            bills,
-                            pays,
-                            returns,
-                            bal,
-                            rangeLabel: _fyOnly
-                                ? 'FY 2026-27 (01-04-2026 to 31-03-2027)'
-                                : 'All Dates',
-                            startDate: _fyOnly ? fyStart : null,
-                            endDate: _fyOnly ? fyEnd : null,
-                          );
-                          await Printing.sharePdf(
-                              bytes: bytes,
-                              filename: '${p['name']}_ledger.pdf');
-                        },
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline,
-                            color: Colors.redAccent),
-                        onPressed: () async {
-                          final ok = await showDialog<bool>(
-                            context: context,
-                            builder: (_) => AlertDialog(
-                              title: Text('Remove ${p['name']}?'),
-                              content: const Text('You can Undo right after.'),
-                              actions: [
-                                TextButton(
-                                    onPressed: () =>
-                                        Navigator.pop(context, false),
-                                    child: const Text('Cancel')),
-                                FilledButton(
-                                    onPressed: () =>
-                                        Navigator.pop(context, true),
-                                    child: const Text('Remove')),
-                              ],
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.folder_rounded,
+                                color: kSkyPrimary, size: 22),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                p['name'].toString(),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                  color: kInkDark,
+                                ),
+                              ),
                             ),
-                          );
-                          if (ok != true) return;
-                          final prev = widget.data;
-                          final next = widget.data.parties
-                              .where((e) => e['id'] != id)
-                              .toList();
-                          await widget.onSave(
-                              widget.data.copyWith(parties: next));
-                          widget.onUndo('${p['name']}', prev);
-                        },
-                      ),
-                    ],
+                            if (settled) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFECFDF5),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                      color: const Color(0xFFA7F3D0)),
+                                ),
+                                child: const Text(
+                                  'Settled',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF047857),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${bills.length} Bills | Avg ${avgDays.toStringAsFixed(0)}d | Bal: ${fmtINR(bal)}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  color: kInkMuted,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Edit Party',
+                              icon: const Icon(Icons.edit_outlined,
+                                  size: 20, color: kSkyDark),
+                              onPressed: () => _partyDialog(context, p),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Credit Note',
+                              icon: const Icon(
+                                  Icons.assignment_return_outlined,
+                                  size: 20,
+                                  color: kInkMuted),
+                              onPressed: () => _creditNoteDialog(context, p),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Ledger PDF',
+                              icon: const Icon(Icons.picture_as_pdf,
+                                  size: 20, color: kSkyPrimary),
+                              onPressed: () async {
+                                final bytes = await buildPartyLedgerPdfBytes(
+                                  p,
+                                  bills,
+                                  pays,
+                                  returns,
+                                  bal,
+                                  rangeLabel: _fyOnly
+                                      ? 'FY 2026-27 (01-04-2026 to 31-03-2027)'
+                                      : 'All Dates',
+                                  startDate: _fyOnly ? fyStart : null,
+                                  endDate: _fyOnly ? fyEnd : null,
+                                );
+                                await Printing.sharePdf(
+                                    bytes: bytes,
+                                    filename: '${p['name']}_ledger.pdf');
+                              },
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Remove Party',
+                              icon: const Icon(Icons.delete_outline,
+                                  size: 20, color: Colors.redAccent),
+                              onPressed: () async {
+                                final ok = await showDialog<bool>(
+                                  context: context,
+                                  builder: (_) => AlertDialog(
+                                    title: Text('Remove ${p['name']}?'),
+                                    content: const Text(
+                                        'You can Undo right after.'),
+                                    actions: [
+                                      TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(context, false),
+                                          child: const Text('Cancel')),
+                                      FilledButton(
+                                          onPressed: () =>
+                                              Navigator.pop(context, true),
+                                          child: const Text('Remove')),
+                                    ],
+                                  ),
+                                );
+                                if (ok != true) return;
+                                final prev = widget.data;
+                                final next = widget.data.parties
+                                    .where((e) => e['id'] != id)
+                                    .toList();
+                                await widget.onSave(
+                                    widget.data.copyWith(parties: next));
+                                widget.onUndo('${p['name']}', prev);
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               );
@@ -3968,10 +4113,9 @@ class _FoldersTabState extends State<FoldersTab> {
                   icon: const Icon(Icons.content_paste_go_rounded),
                   onPressed: () async {
                     final clip = await Clipboard.getData(Clipboard.kTextPlain);
-                    final source =
-                        (clip?.text?.trim().isNotEmpty ?? false)
-                            ? clip!.text!
-                            : phoneCtrl.text;
+                    final source = (clip?.text?.trim().isNotEmpty ?? false)
+                        ? clip!.text!
+                        : phoneCtrl.text;
                     phoneCtrl.text = cleanPhone(source);
                   },
                 ),
