@@ -3432,7 +3432,8 @@ class _HomeShellState extends State<HomeShell> {
               (partyObj['creditLimit'] as num?)?.toDouble() ?? 0;
           final prevBalance = effectiveWalkIn
               ? 0.0
-              : d.partyBalance(partyId).clamp(0.0, double.infinity);
+              : d.partyBalance(partyId ?? '').clamp(0.0, double.infinity);
+          
           final rawSum = draftItems.fold<double>(
               0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
           final discount = double.tryParse(discCtrl.text.trim()) ?? 0;
@@ -3752,7 +3753,8 @@ class _HomeShellState extends State<HomeShell> {
                                 effectiveWalkIn ? null : partyId, s);
                             final hist = effectiveWalkIn
                                 ? const <JsonMap>[]
-                                : d.rateHistoryForPartyItem(
+                                partyId ?? '', s['id'].toString());
+                            
                                     partyId, s['id'].toString());
                             return ListTile(
                               dense: true,
