@@ -118,7 +118,6 @@ class CounterFeedback {
   }
 }
 
-// Frosted light-blue + white glass surface
 class GlassSurface extends StatelessWidget {
   final Widget child;
   final double radius;
@@ -176,7 +175,6 @@ class GlassSurface extends StatelessWidget {
   }
 }
 
-// Blurs everything behind any opened dialog
 Future<T?> showGlassDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -193,7 +191,6 @@ Future<T?> showGlassDialog<T>({
   );
 }
 
-// Blurs everything behind any opened bottom sheet
 Future<T?> showGlassSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -562,7 +559,6 @@ class _SplashGateState extends State<SplashGate>
   }
 }
 
-// Mandatory In-App Forced Update Gate
 class UpdateGate extends StatelessWidget {
   const UpdateGate({super.key});
 
@@ -720,7 +716,6 @@ class _LoginScreenState extends State<LoginScreen> {
       _info = null;
     });
 
-    // Direct UID Login for Papa (No Email Required)
     if (rawUid.toUpperCase() == kPapaUid && pass == kPapaPass) {
       try {
         await FirebaseAuth.instance.signInAnonymously();
@@ -1269,7 +1264,9 @@ class _DraftItemTileState extends State<_DraftItemTile> {
             ? const Color(0xFFBAE6FD)
             : (overStock
                 ? const Color(0xFFFEF2F2)
-                : (zeroRate ? const Color(0xFFFFFBEB) : Colors.white.withOpacity(0.85))),
+                : (zeroRate
+                    ? const Color(0xFFFFFBEB)
+                    : Colors.white.withOpacity(0.85))),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: overStock
@@ -2152,7 +2149,6 @@ class _HomeShellState extends State<HomeShell> {
     return map.values.toList();
   }
 
-  // Requirement 1: Permanent Delete of Cancelled Bills with Warning Popup
   Future<void> _permanentDeleteCancelled(
     BuildContext context,
     BusinessData d,
@@ -2192,7 +2188,6 @@ class _HomeShellState extends State<HomeShell> {
     CounterFeedback.billSaved();
   }
 
-  // Requirement 6: Full App Reset with Password Verification
   Future<void> _resetEntireAppDialog(
     BuildContext context,
     BusinessData d,
@@ -2316,7 +2311,6 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
-  // Requirement 7: Push Mandatory Update directly from Owner's phone
   Future<void> _pushUpdateDialog(BuildContext context) async {
     final snap = await FirebaseFirestore.instance.doc(kMetaDocPath).get();
     final meta = snap.data() ?? const <String, dynamic>{};
@@ -3343,7 +3337,9 @@ class _HomeShellState extends State<HomeShell> {
     String? flashItemId;
 
     double rateForPartyItem(String? pId, JsonMap stockItem) {
-      if (pId == null) return (stockItem['rate'] as num?)?.toDouble() ?? 0;
+      if (pId == null || pId.isEmpty) {
+        return (stockItem['rate'] as num?)?.toDouble() ?? 0;
+      }
       final itemId = stockItem['id'].toString();
       final saved =
           (d.partyLastRates['${pId}_$itemId']?['rate'] as num?)?.toDouble();
@@ -3404,10 +3400,9 @@ class _HomeShellState extends State<HomeShell> {
                       .contains(pqLow))
                   .toList();
 
-          // Requirement 5: Check if user typed an unlisted walk-in cash party
-          final isUnlistedTyped =
-              pq.isNotEmpty && partyMatches.isEmpty;
-          final effectiveWalkIn = walkInMode || isUnlistedTyped || partyId == null;
+          final isUnlistedTyped = pq.isNotEmpty && partyMatches.isEmpty;
+          final effectiveWalkIn =
+              walkInMode || isUnlistedTyped || partyId == null;
 
           final partyObj = !effectiveWalkIn
               ? d.parties.firstWhere(
@@ -3433,7 +3428,6 @@ class _HomeShellState extends State<HomeShell> {
           final prevBalance = effectiveWalkIn
               ? 0.0
               : d.partyBalance(partyId ?? '').clamp(0.0, double.infinity);
-          
           final rawSum = draftItems.fold<double>(
               0, (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0));
           final discount = double.tryParse(discCtrl.text.trim()) ?? 0;
@@ -3753,9 +3747,8 @@ class _HomeShellState extends State<HomeShell> {
                                 effectiveWalkIn ? null : partyId, s);
                             final hist = effectiveWalkIn
                                 ? const <JsonMap>[]
-                                partyId ?? '', s['id'].toString());
-                            
-                                    partyId, s['id'].toString());
+                                : d.rateHistoryForPartyItem(
+                                    partyId ?? '', s['id'].toString());
                             return ListTile(
                               dense: true,
                               visualDensity: VisualDensity.compact,
@@ -3949,7 +3942,6 @@ class _HomeShellState extends State<HomeShell> {
                                             return;
                                           }
 
-                                          // Requirement 5: Unlisted Walk-in / Cash Party Warning Popup
                                           if (effectiveWalkIn) {
                                             final walkInName = pq.isNotEmpty
                                                 ? pq
@@ -3984,7 +3976,6 @@ class _HomeShellState extends State<HomeShell> {
                                             if (proceedWalkIn != true) return;
                                           }
 
-                                          // Zero-Rate Lock check
                                           final zeroItems = cleanItems
                                               .where((it) =>
                                                   ((it['rate'] as num?)
@@ -4043,7 +4034,7 @@ class _HomeShellState extends State<HomeShell> {
 
                                           final finalPartyId = effectiveWalkIn
                                               ? 'walk_in'
-                                              : partyId!;
+                                              : (partyId ?? 'walk_in');
                                           final finalPartyName = effectiveWalkIn
                                               ? (pq.isNotEmpty
                                                   ? pq
@@ -4107,7 +4098,7 @@ class _HomeShellState extends State<HomeShell> {
                                                 continue;
                                               }
                                               updatedRates[
-                                                      '${partyId}_${it['itemId']}'] =
+                                                      '${partyId ?? ''}_${it['itemId']}'] =
                                                   {'rate': it['rate']};
                                             }
                                           }
