@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show FontFeature, ImageFilter;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -31,7 +31,7 @@ const String kDefaultEmail = 'chauhansoham1811@gmail.com';
 const String kPapaUid = 'OWNER1981';
 const String kPapaPass = '26011981';
 
-const Color kBgWhite = Color(0xFFF4F9FF);
+const Color kBgWhite = Color(0xFFF3F8FF);
 const Color kSurfaceWhite = Color(0xFFFFFFFF);
 const Color kSkyTint = Color(0xFFDCF2FF);
 const Color kSkyLight = Color(0xFFEFF8FF);
@@ -118,6 +118,79 @@ class CounterFeedback {
   }
 }
 
+// Soft ambient sky-blue + white radial depth canvas (static RepaintBoundary for 120 FPS)
+class AmbientGlassBackground extends StatelessWidget {
+  final Widget child;
+  const AmbientGlassBackground({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        const Positioned.fill(
+          child: RepaintBoundary(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color(0xFFC7E9FF),
+                    Color(0xFFE6F4FF),
+                    kBgWhite,
+                    Colors.white,
+                  ],
+                  stops: [0.0, 0.35, 0.72, 1.0],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          top: -70,
+          right: -60,
+          child: RepaintBoundary(
+            child: Container(
+              width: 240,
+              height: 240,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    const Color(0xFF38BDF8).withOpacity(0.28),
+                    const Color(0xFF38BDF8).withOpacity(0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          bottom: 40,
+          left: -80,
+          child: RepaintBoundary(
+            child: Container(
+              width: 260,
+              height: 260,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    const Color(0xFF7DD3FC).withOpacity(0.24),
+                    const Color(0xFF7DD3FC).withOpacity(0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned.fill(child: child),
+      ],
+    );
+  }
+}
+
+// Live BackdropFilter glass (used ONLY for overlays, bars, login, splash, modals)
 class GlassSurface extends StatelessWidget {
   final Widget child;
   final double radius;
@@ -129,8 +202,8 @@ class GlassSurface extends StatelessWidget {
   const GlassSurface({
     super.key,
     required this.child,
-    this.radius = 20,
-    this.blur = 14,
+    this.radius = 22,
+    this.blur = 16,
     this.padding = const EdgeInsets.all(14),
     this.tintColor,
     this.borderColor,
@@ -138,9 +211,9 @@ class GlassSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c1 = (tintColor ?? Colors.white).withOpacity(0.84);
-    final c2 = (tintColor ?? kSkyLight).withOpacity(0.74);
-    final c3 = (tintColor ?? kSkyTint).withOpacity(0.64);
+    final c1 = (tintColor ?? Colors.white).withOpacity(0.86);
+    final c2 = (tintColor ?? kSkyLight).withOpacity(0.76);
+    final c3 = (tintColor ?? kSkyTint).withOpacity(0.66);
     return RepaintBoundary(
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
@@ -156,13 +229,13 @@ class GlassSurface extends StatelessWidget {
                 colors: [c1, c2, c3],
               ),
               border: Border.all(
-                color: borderColor ?? Colors.white.withOpacity(0.88),
-                width: 1.1,
+                color: borderColor ?? Colors.white.withOpacity(0.92),
+                width: 1.2,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: kSkyDark.withOpacity(0.07),
-                  blurRadius: 18,
+                  color: kSkyDark.withOpacity(0.08),
+                  blurRadius: 20,
                   offset: const Offset(0, 8),
                 ),
               ],
@@ -175,6 +248,490 @@ class GlassSurface extends StatelessWidget {
   }
 }
 
+// High-FPS frosted glass card for scrollable lists (no per-card BackdropFilter GPU stall)
+class GlassCard extends StatelessWidget {
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry padding;
+  final Color? tintColor;
+  final Color? borderColor;
+
+  const GlassCard({
+    super.key,
+    required this.child,
+    this.radius = 20,
+    this.padding = const EdgeInsets.all(14),
+    this.tintColor,
+    this.borderColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final base = tintColor;
+    final colors = base != null
+        ? [
+            base.withOpacity(0.92),
+            base.withOpacity(0.84),
+          ]
+        : [
+            Colors.white.withOpacity(0.90),
+            kSkyLight.withOpacity(0.80),
+            kSkyTint.withOpacity(0.55),
+          ];
+    return RepaintBoundary(
+      child: Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: colors,
+          ),
+          border: Border.all(
+            color: borderColor ?? Colors.white.withOpacity(0.95),
+            width: 1.2,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: kSkyDark.withOpacity(0.06),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+            BoxShadow(
+              color: Colors.white.withOpacity(0.65),
+              blurRadius: 1,
+              offset: const Offset(0, -1),
+            ),
+          ],
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
+// Zero-conflict spring press bounce (uses Listener so scroll & InkWell stay silky)
+class BouncyTap extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final BorderRadius borderRadius;
+
+  const BouncyTap({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.onLongPress,
+    this.borderRadius = const BorderRadius.all(Radius.circular(20)),
+  });
+
+  @override
+  State<BouncyTap> createState() => _BouncyTapState();
+}
+
+class _BouncyTapState extends State<BouncyTap> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null || widget.onLongPress != null;
+    return Listener(
+      onPointerDown: enabled ? (_) => setState(() => _pressed = true) : null,
+      onPointerUp: enabled ? (_) => setState(() => _pressed = false) : null,
+      onPointerCancel: enabled ? (_) => setState(() => _pressed = false) : null,
+      child: AnimatedScale(
+        scale: _pressed ? 0.96 : 1.0,
+        duration: const Duration(milliseconds: 115),
+        curve: Curves.easeOutCubic,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: widget.borderRadius,
+          child: InkWell(
+            borderRadius: widget.borderRadius,
+            splashColor: kSkyPrimary.withOpacity(0.12),
+            highlightColor: kSkyTint.withOpacity(0.16),
+            onTap: widget.onTap,
+            onLongPress: widget.onLongPress,
+            child: widget.child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Pill status badge for Cancelled / Estimate / Walk-in / Active
+class StatusBadge extends StatelessWidget {
+  final String label;
+  final Color bgColor;
+  final Color borderColor;
+  final Color textColor;
+
+  const StatusBadge({
+    super.key,
+    required this.label,
+    required this.bgColor,
+    required this.borderColor,
+    required this.textColor,
+  });
+
+  factory StatusBadge.cancelled() => const StatusBadge(
+        label: 'CANCELLED',
+        bgColor: Color(0xFFFEF2F2),
+        borderColor: Color(0xFFFECACA),
+        textColor: Color(0xFFB91C1C),
+      );
+
+  factory StatusBadge.estimate() => const StatusBadge(
+        label: 'ESTIMATE',
+        bgColor: Color(0xFFFFFBEB),
+        borderColor: Color(0xFFFDE68A),
+        textColor: Color(0xFFB45309),
+      );
+
+  factory StatusBadge.walkIn() => const StatusBadge(
+        label: 'WALK-IN',
+        bgColor: Color(0xFFE0F2FE),
+        borderColor: Color(0xFF7DD3FC),
+        textColor: kSkyDark,
+      );
+
+  factory StatusBadge.settled() => const StatusBadge(
+        label: 'SETTLED',
+        bgColor: Color(0xFFECFDF5),
+        borderColor: Color(0xFFA7F3D0),
+        textColor: Color(0xFF047857),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: borderColor, width: 0.9),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 9.5,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.3,
+          color: textColor,
+        ),
+      ),
+    );
+  }
+}
+
+// Animated light-blue glass Shimmer loading placeholder
+class GlassShimmerLoading extends StatefulWidget {
+  const GlassShimmerLoading({super.key});
+
+  @override
+  State<GlassShimmerLoading> createState() => _GlassShimmerLoadingState();
+}
+
+class _GlassShimmerLoadingState extends State<GlassShimmerLoading>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 950),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: AmbientGlassBackground(
+        child: SafeArea(
+          child: AnimatedBuilder(
+            animation: _ctrl,
+            builder: (_, __) {
+              final alpha = 0.45 + (_ctrl.value * 0.4);
+              Widget bar(double h, {double? w}) => Container(
+                    height: h,
+                    width: w,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(alpha),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: Colors.white.withOpacity(0.85)),
+                    ),
+                  );
+              return Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    bar(54),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(child: bar(96)),
+                        const SizedBox(width: 10),
+                        Expanded(child: bar(96)),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(child: bar(96)),
+                        const SizedBox(width: 10),
+                        Expanded(child: bar(96)),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    bar(66),
+                    const SizedBox(height: 10),
+                    bar(66),
+                    const SizedBox(height: 10),
+                    bar(66),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Clean illustrated empty state card
+class GlassEmptyState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  const GlassEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+        child: GlassCard(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(
+                  color: kSkyTint,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Icon(icon, size: 28, color: kSkyDark),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: kInkDark,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12.5, color: kInkMuted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Frosted glass "Bill Saved!" checkmark pop before PDF preview
+Future<void> showBillSavedPop(BuildContext context, String billNo) async {
+  if (!context.mounted) return;
+  showGeneralDialog(
+    context: context,
+    barrierDismissible: false,
+    barrierColor: const Color(0x300369A1),
+    transitionDuration: const Duration(milliseconds: 220),
+    pageBuilder: (ctx, _, __) {
+      Future.delayed(const Duration(milliseconds: 620), () {
+        if (ctx.mounted && Navigator.of(ctx).canPop()) {
+          Navigator.of(ctx).pop();
+        }
+      });
+      return Center(
+        child: Material(
+          color: Colors.transparent,
+          child: GlassSurface(
+            radius: 28,
+            blur: 18,
+            padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      colors: [Color(0xFF34D399), Color(0xFF059669)],
+                    ),
+                  ),
+                  child: const Icon(Icons.check_rounded,
+                      size: 38, color: Colors.white),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Bill Saved!',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: kInkDark,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  billNo,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: kSkyDark,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (_, anim, __, child) => FadeTransition(
+      opacity: anim,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.84, end: 1.0).animate(
+          CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
+        ),
+        child: child,
+      ),
+    ),
+  );
+  await Future.delayed(const Duration(milliseconds: 680));
+}
+
+// Floating Glass Pill Bottom Navigation Bar (iOS style)
+class FloatingGlassNavBar extends StatelessWidget {
+  final int currentIndex;
+  final ValueChanged<int> onTap;
+
+  const FloatingGlassNavBar({
+    super.key,
+    required this.currentIndex,
+    required this.onTap,
+  });
+
+  static const _items = [
+    (icon: Icons.dashboard_rounded, label: 'Dashboard'),
+    (icon: Icons.inventory_2_rounded, label: 'Stock'),
+    (icon: Icons.folder_shared_rounded, label: 'Folders'),
+    (icon: Icons.payments_rounded, label: 'Payments'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        child: GlassSurface(
+          radius: 30,
+          blur: 18,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          child: Row(
+            children: List.generate(_items.length, (i) {
+              final item = _items[i];
+              final selected = i == currentIndex;
+              return Expanded(
+                child: BouncyTap(
+                  borderRadius: BorderRadius.circular(22),
+                  onTap: () => onTap(i),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(22),
+                      gradient: selected
+                          ? const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [Color(0xFF38BDF8), kSkyPrimary],
+                            )
+                          : null,
+                      boxShadow: selected
+                          ? [
+                              BoxShadow(
+                                color: kSkyPrimary.withOpacity(0.28),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          item.icon,
+                          size: 21,
+                          color: selected ? Colors.white : kInkMuted,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          item.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight:
+                                selected ? FontWeight.w800 : FontWeight.w600,
+                            color: selected ? Colors.white : kInkMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Blurs everything behind any opened dialog
 Future<T?> showGlassDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -191,6 +748,7 @@ Future<T?> showGlassDialog<T>({
   );
 }
 
+// Blurs everything behind any opened bottom sheet
 Future<T?> showGlassSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -213,13 +771,13 @@ Future<T?> showGlassSheet<T>({
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: [
-                Colors.white.withOpacity(0.92),
-                kSkyLight.withOpacity(0.88),
-                kSkyTint.withOpacity(0.84),
+                Colors.white.withOpacity(0.93),
+                kSkyLight.withOpacity(0.90),
+                kSkyTint.withOpacity(0.86),
               ],
             ),
             border: Border(
-              top: BorderSide(color: Colors.white.withOpacity(0.9), width: 1.3),
+              top: BorderSide(color: Colors.white.withOpacity(0.95), width: 1.4),
             ),
           ),
           child: builder(ctx),
@@ -410,44 +968,29 @@ class ShyamPowerToolsApp extends StatelessWidget {
           surfaceTintColor: Colors.transparent,
         ),
         dialogTheme: DialogTheme(
-          backgroundColor: Colors.white.withOpacity(0.92),
+          backgroundColor: Colors.white.withOpacity(0.94),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
             side: const BorderSide(color: kSkyBorder, width: 1.2),
           ),
         ),
-        navigationBarTheme: NavigationBarThemeData(
-          backgroundColor: Colors.transparent,
-          indicatorColor: kSkyTint,
-          surfaceTintColor: Colors.transparent,
-          iconTheme: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) {
-              return const IconThemeData(color: kSkyDark);
-            }
-            return const IconThemeData(color: kInkMuted);
-          }),
-          labelTextStyle: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.selected)) {
-              return const TextStyle(
-                color: kSkyDark,
-                fontWeight: FontWeight.w700,
-                fontSize: 12,
-              );
-            }
-            return const TextStyle(color: kInkMuted, fontSize: 12);
-          }),
+        snackBarTheme: SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: kInkDark.withOpacity(0.92),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         ),
         cardTheme: CardTheme(
           elevation: 0,
-          color: kSurfaceWhite.withOpacity(0.84),
+          color: kSurfaceWhite.withOpacity(0.86),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: Colors.white.withOpacity(0.9), width: 1.1),
+            side: BorderSide(color: Colors.white.withOpacity(0.92), width: 1.1),
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: Colors.white.withOpacity(0.86),
+          fillColor: Colors.white.withOpacity(0.88),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: const BorderSide(color: kSkyBorder),
@@ -486,14 +1029,14 @@ class _SplashGateState extends State<SplashGate>
     super.initState();
     _animCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 500),
+      duration: const Duration(milliseconds: 520),
     );
     _fade = CurvedAnimation(parent: _animCtrl, curve: Curves.easeOut);
     _scale = Tween<double>(begin: 0.85, end: 1.0).animate(
       CurvedAnimation(parent: _animCtrl, curve: Curves.easeOutBack),
     );
     _animCtrl.forward();
-    Future.delayed(const Duration(milliseconds: 650), () {
+    Future.delayed(const Duration(milliseconds: 680), () {
       if (mounted) setState(() => _done = true);
     });
   }
@@ -508,22 +1051,16 @@ class _SplashGateState extends State<SplashGate>
   Widget build(BuildContext context) {
     if (_done) return const UpdateGate();
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFFBAE6FD), kSkyLight, kBgWhite],
-          ),
-        ),
+      body: AmbientGlassBackground(
         child: Center(
           child: FadeTransition(
             opacity: _fade,
             child: ScaleTransition(
               scale: _scale,
               child: GlassSurface(
+                radius: 28,
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 30, vertical: 26),
+                    const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -533,18 +1070,28 @@ class _SplashGateState extends State<SplashGate>
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(28),
                         gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
                           colors: [Color(0xFF38BDF8), kSkyDark],
                         ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: kSkyPrimary.withOpacity(0.32),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
                       ),
                       child: const Icon(Icons.handyman_rounded,
                           size: 46, color: Colors.white),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 16),
                     const Text(kFirmName,
                         style: TextStyle(
                             fontSize: 22,
                             fontWeight: FontWeight.w800,
                             color: kInkDark)),
+                    const SizedBox(height: 2),
                     const Text('Glass Billing Suite',
                         style: TextStyle(
                             color: kSkyDark, fontWeight: FontWeight.w600)),
@@ -576,18 +1123,12 @@ class UpdateGate extends StatelessWidget {
 
         if (minVer > kAppVersionCode) {
           return Scaffold(
-            body: Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [Color(0xFFBAE6FD), kSkyLight, kBgWhite],
-                ),
-              ),
+            body: AmbientGlassBackground(
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: GlassSurface(
+                    radius: 28,
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -658,8 +1199,7 @@ class _AuthGateState extends State<AuthGate> {
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting &&
             !SessionState.papaDirectSession) {
-          return const Scaffold(
-              body: Center(child: CircularProgressIndicator()));
+          return const GlassShimmerLoading();
         }
         if (snap.data != null || SessionState.papaDirectSession) {
           final isOwner = snap.data != null && !SessionState.papaDirectSession;
@@ -767,32 +1307,52 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFFBAE6FD), kSkyLight, kBgWhite],
-          ),
-        ),
+      body: AmbientGlassBackground(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: GlassSurface(
+              radius: 28,
               padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(kFirmName,
-                      style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          color: kInkDark)),
-                  const Text('Secure Vault Sign-In',
-                      style: TextStyle(
-                          color: kSkyDark, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          gradient: const LinearGradient(
+                            colors: [Color(0xFF38BDF8), kSkyDark],
+                          ),
+                        ),
+                        child: const Icon(Icons.handyman_rounded,
+                            color: Colors.white),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(kFirmName,
+                                style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                    color: kInkDark)),
+                            Text('Secure Vault Sign-In',
+                                style: TextStyle(
+                                    color: kSkyDark,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
                   if (_error != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
@@ -856,6 +1416,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       backgroundColor: kSkyPrimary,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16)),
                     ),
                     onPressed: _loading ? null : _signIn,
                     child: Text(_loading ? 'Verifying...' : 'Unlock Vault'),
@@ -870,6 +1432,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
+// Smooth INR counter with Tabular Figures (digits stay rock-steady while animating)
 class SmoothInrText extends StatelessWidget {
   final double value;
   final TextStyle? style;
@@ -877,11 +1440,14 @@ class SmoothInrText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mergedStyle = (style ?? const TextStyle()).copyWith(
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: value),
-      duration: const Duration(milliseconds: 350),
+      duration: const Duration(milliseconds: 380),
       curve: Curves.easeOutCubic,
-      builder: (_, v, __) => Text(fmtINR(v), style: style),
+      builder: (_, v, __) => Text(fmtINR(v), style: mergedStyle),
     );
   }
 }
@@ -1257,7 +1823,7 @@ class _DraftItemTileState extends State<_DraftItemTile> {
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),
-      margin: const EdgeInsets.symmetric(vertical: 2),
+      margin: const EdgeInsets.symmetric(vertical: 2.5),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: widget.flash
@@ -1266,7 +1832,7 @@ class _DraftItemTileState extends State<_DraftItemTile> {
                 ? const Color(0xFFFEF2F2)
                 : (zeroRate
                     ? const Color(0xFFFFFBEB)
-                    : Colors.white.withOpacity(0.85))),
+                    : Colors.white.withOpacity(0.88))),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: overStock
@@ -1326,11 +1892,15 @@ class _DraftItemTileState extends State<_DraftItemTile> {
                 ),
               ),
               const SizedBox(width: 6),
-              Text(fmtINR(qty * rate),
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 11.5,
-                      color: kSkyDark)),
+              Text(
+                fmtINR(qty * rate),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 11.5,
+                  color: kSkyDark,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
               InkWell(
                 onTap: widget.onRemove,
                 child: const Padding(
@@ -2429,6 +2999,16 @@ class _HomeShellState extends State<HomeShell> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              const SizedBox(height: 8),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: kSkyBorder,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              const SizedBox(height: 8),
               SwitchListTile(
                 secondary: Icon(
                   data.muteSound
@@ -2536,6 +3116,7 @@ class _HomeShellState extends State<HomeShell> {
                   widget.onSignOut();
                 },
               ),
+              const SizedBox(height: 8),
             ],
           ),
         ),
@@ -2622,8 +3203,7 @@ class _HomeShellState extends State<HomeShell> {
       stream: _docRef.snapshots(),
       builder: (context, snap) {
         if (!snap.hasData) {
-          return const Scaffold(
-              body: Center(child: CircularProgressIndicator()));
+          return const GlassShimmerLoading();
         }
         final fromCache = snap.data?.metadata.isFromCache ?? false;
         final data = BusinessData.fromMap(snap.data?.data());
@@ -2634,17 +3214,22 @@ class _HomeShellState extends State<HomeShell> {
             data.ownerUid.isNotEmpty &&
             data.ownerUid != currentUser.uid) {
           return Scaffold(
-            body: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('Unauthorized vault account.'),
-                  const SizedBox(height: 12),
-                  FilledButton(
-                    onPressed: widget.onSignOut,
-                    child: const Text('Sign Out'),
+            body: AmbientGlassBackground(
+              child: Center(
+                child: GlassSurface(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Unauthorized vault account.'),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: widget.onSignOut,
+                        child: const Text('Sign Out'),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           );
@@ -2653,16 +3238,12 @@ class _HomeShellState extends State<HomeShell> {
         if (data.appPin.isNotEmpty && !_pinUnlocked) {
           final pinCtrl = TextEditingController();
           return Scaffold(
-            body: Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Color(0xFFBAE6FD), kSkyLight, kBgWhite],
-                ),
-              ),
+            body: AmbientGlassBackground(
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
                   child: GlassSurface(
+                    radius: 28,
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -2781,11 +3362,11 @@ class _HomeShellState extends State<HomeShell> {
                       colors: [
                         Colors.white.withOpacity(0.84),
                         kSkyLight.withOpacity(0.78),
-                        kSkyTint.withOpacity(0.72),
+                        kSkyTint.withOpacity(0.70),
                       ],
                     ),
                     border: Border(
-                      bottom: BorderSide(color: Colors.white.withOpacity(0.9)),
+                      bottom: BorderSide(color: Colors.white.withOpacity(0.92)),
                     ),
                   ),
                   child: SafeArea(
@@ -2795,13 +3376,20 @@ class _HomeShellState extends State<HomeShell> {
                       child: Row(
                         children: [
                           Container(
-                            width: 32,
-                            height: 32,
+                            width: 34,
+                            height: 34,
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
                                 colors: [Color(0xFF38BDF8), kSkyDark],
                               ),
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(11),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: kSkyPrimary.withOpacity(0.25),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
                             ),
                             child: const Icon(Icons.handyman_rounded,
                                 size: 18, color: Colors.white),
@@ -2866,19 +3454,12 @@ class _HomeShellState extends State<HomeShell> {
               ),
             ),
           ),
-          body: Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFFBAE6FD), kSkyLight, kBgWhite, Colors.white],
-              ),
-            ),
+          body: AmbientGlassBackground(
             child: Padding(
               padding: EdgeInsets.only(
                   top: MediaQuery.of(context).padding.top + 62),
               child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 180),
+                duration: const Duration(milliseconds: 190),
                 switchInCurve: Curves.easeOutCubic,
                 transitionBuilder: (child, anim) => FadeTransition(
                   opacity: anim,
@@ -2891,54 +3472,55 @@ class _HomeShellState extends State<HomeShell> {
               ),
             ),
           ),
-          floatingActionButton: FloatingActionButton.extended(
-            backgroundColor: kSkyPrimary,
-            foregroundColor: Colors.white,
-            onPressed: _saving
+          floatingActionButton: BouncyTap(
+            borderRadius: BorderRadius.circular(18),
+            onTap: _saving
                 ? null
                 : () {
                     CounterFeedback.tapLight();
                     _openCreateInvoiceSheet(context, data);
                   },
-            icon: const Icon(Icons.receipt_long),
-            label: const Text('New Bill'),
-          ),
-          bottomNavigationBar: ClipRect(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      Colors.white.withOpacity(0.84),
-                      kSkyLight.withOpacity(0.80),
-                    ],
-                  ),
-                  border: Border(
-                    top: BorderSide(color: Colors.white.withOpacity(0.9)),
-                  ),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF38BDF8), kSkyPrimary, kSkyDark],
                 ),
-                child: NavigationBar(
-                  selectedIndex: _tab,
-                  onDestinationSelected: (i) {
-                    CounterFeedback.tapLight();
-                    setState(() => _tab = i);
-                  },
-                  destinations: const [
-                    NavigationDestination(
-                        icon: Icon(Icons.dashboard_rounded),
-                        label: 'Dashboard'),
-                    NavigationDestination(
-                        icon: Icon(Icons.inventory_2_rounded), label: 'Stock'),
-                    NavigationDestination(
-                        icon: Icon(Icons.folder_shared_rounded),
-                        label: 'Folders'),
-                    NavigationDestination(
-                        icon: Icon(Icons.payments_rounded), label: 'Payments'),
-                  ],
-                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: kSkyPrimary.withOpacity(0.35),
+                    blurRadius: 16,
+                    offset: const Offset(0, 7),
+                  ),
+                ],
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.receipt_long_rounded,
+                      color: Colors.white, size: 20),
+                  SizedBox(width: 8),
+                  Text(
+                    'New Bill',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
               ),
             ),
+          ),
+          bottomNavigationBar: FloatingGlassNavBar(
+            currentIndex: _tab,
+            onTap: (i) {
+              CounterFeedback.tapLight();
+              setState(() => _tab = i);
+            },
           ),
         );
       },
@@ -3525,7 +4107,7 @@ class _HomeShellState extends State<HomeShell> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    GlassSurface(
+                    GlassCard(
                       radius: 16,
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
@@ -3831,7 +4413,7 @@ class _HomeShellState extends State<HomeShell> {
                             ),
                     ),
                     const SizedBox(height: 6),
-                    GlassSurface(
+                    GlassCard(
                       radius: 16,
                       padding: const EdgeInsets.all(10),
                       child: Column(
@@ -3875,13 +4457,21 @@ class _HomeShellState extends State<HomeShell> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text('Bill: ${fmtINR(billTotal)}',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700)),
-                              Text('Net Payable: ${fmtINR(netPayable)}',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      color: kSkyDark)),
+                              Text(
+                                'Bill: ${fmtINR(billTotal)}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              Text(
+                                'Net Payable: ${fmtINR(netPayable)}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: kSkyDark,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
                             ],
                           ),
                           const SizedBox(height: 8),
@@ -4116,8 +4706,12 @@ class _HomeShellState extends State<HomeShell> {
                                           CounterFeedback.billSaved();
                                           if (context.mounted) {
                                             Navigator.pop(context);
-                                            await openInvoicePreviewDialog(
-                                                context, inv);
+                                            await showBillSavedPop(
+                                                context, billNo);
+                                            if (context.mounted) {
+                                              await openInvoicePreviewDialog(
+                                                  context, inv);
+                                            }
                                           }
                                         },
                                   icon: const Icon(Icons.print_rounded),
@@ -4287,17 +4881,20 @@ class _DashboardTabState extends State<DashboardTab> {
   Widget _kpiCard(String title, double numericValue, String sub, Color accent,
       {VoidCallback? onTap}) {
     return Expanded(
-      child: InkWell(
+      child: BouncyTap(
         borderRadius: BorderRadius.circular(20),
         onTap: onTap,
-        child: GlassSurface(
+        child: GlassCard(
           radius: 20,
           padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(title,
-                  style: const TextStyle(fontSize: 12, color: kInkMuted)),
+                  style: const TextStyle(
+                      fontSize: 12,
+                      color: kInkMuted,
+                      fontWeight: FontWeight.w600)),
               const SizedBox(height: 4),
               SmoothInrText(
                 value: numericValue,
@@ -4308,6 +4905,58 @@ class _DashboardTabState extends State<DashboardTab> {
               Text(sub, style: const TextStyle(fontSize: 11, color: kInkMuted)),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _quickChip({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool primary = false,
+  }) {
+    return BouncyTap(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () {
+        CounterFeedback.tapLight();
+        onTap();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          gradient: primary
+              ? const LinearGradient(colors: [Color(0xFF38BDF8), kSkyPrimary])
+              : LinearGradient(colors: [
+                  Colors.white.withOpacity(0.92),
+                  kSkyLight.withOpacity(0.82),
+                ]),
+          border: Border.all(
+            color: primary ? kSkyPrimary : Colors.white.withOpacity(0.95),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: (primary ? kSkyPrimary : kSkyDark).withOpacity(0.08),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 17, color: primary ? Colors.white : kSkyDark),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: primary ? Colors.white : kInkDark,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -4373,13 +5022,15 @@ class _DashboardTabState extends State<DashboardTab> {
       return true;
     }).toList();
 
+    final visibleBills = filteredBills.take(40).toList();
+
     return ListView.builder(
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
-      cacheExtent: 800,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 110),
-      itemCount: filteredBills.take(40).length + 1,
+      cacheExtent: 900,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 125),
+      itemCount: visibleBills.isEmpty ? 2 : visibleBills.length + 1,
       itemBuilder: (context, idx) {
         if (idx == 0) {
           return Column(
@@ -4388,40 +5039,51 @@ class _DashboardTabState extends State<DashboardTab> {
               if (data.needsWeeklyBackup)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: GlassSurface(
-                    tintColor: const Color(0xFFFFFBEB),
-                    borderColor: const Color(0xFFFDE68A),
-                    padding: EdgeInsets.zero,
-                    child: ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.backup_outlined,
-                          color: Color(0xFFB45309)),
-                      title: const Text('Weekly JSON Backup Reminder',
-                          style: TextStyle(color: Color(0xFF92400E))),
-                      subtitle:
-                          const Text('Tap to save a safe copy of your data'),
-                      trailing: const Icon(Icons.download_rounded,
-                          color: Color(0xFF92400E)),
-                      onTap: widget.onBackupNow,
+                  child: BouncyTap(
+                    onTap: widget.onBackupNow,
+                    child: const GlassCard(
+                      tintColor: Color(0xFFFFFBEB),
+                      borderColor: Color(0xFFFDE68A),
+                      padding: EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        leading: Icon(Icons.backup_outlined,
+                            color: Color(0xFFB45309)),
+                        title: Text('Weekly JSON Backup Reminder',
+                            style: TextStyle(
+                                color: Color(0xFF92400E),
+                                fontWeight: FontWeight.w700)),
+                        subtitle: Text('Tap to save a safe copy of your data'),
+                        trailing: Icon(Icons.download_rounded,
+                            color: Color(0xFF92400E)),
+                      ),
                     ),
                   ),
                 ),
               if (overdue.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: GlassSurface(
-                    tintColor: const Color(0xFFFEF2F2),
-                    borderColor: const Color(0xFFFECACA),
-                    padding: EdgeInsets.zero,
-                    child: ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.warning_amber_rounded,
-                          color: Colors.red),
-                      title: Text('${overdue.length} Bill(s) Overdue 21+ Days',
-                          style: const TextStyle(color: Color(0xFF991B1B))),
-                      trailing: const Icon(Icons.arrow_forward_ios,
-                          size: 14, color: Color(0xFF991B1B)),
-                      onTap: () => widget.onGoTab(3),
+                  child: BouncyTap(
+                    onTap: () => widget.onGoTab(3),
+                    child: GlassCard(
+                      tintColor: const Color(0xFFFEF2F2),
+                      borderColor: const Color(0xFFFECACA),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 2),
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        leading: const Icon(Icons.warning_amber_rounded,
+                            color: Colors.red),
+                        title: Text(
+                            '${overdue.length} Bill(s) Overdue 21+ Days',
+                            style: const TextStyle(
+                                color: Color(0xFF991B1B),
+                                fontWeight: FontWeight.w700)),
+                        trailing: const Icon(Icons.arrow_forward_ios,
+                            size: 14, color: Color(0xFF991B1B)),
+                      ),
                     ),
                   ),
                 ),
@@ -4455,47 +5117,35 @@ class _DashboardTabState extends State<DashboardTab> {
                 physics: const BouncingScrollPhysics(),
                 child: Row(
                   children: [
-                    ActionChip(
-                      backgroundColor: kSkyTint,
-                      side: const BorderSide(color: kSkyBorder),
-                      avatar: const Icon(Icons.add_box_outlined,
-                          size: 18, color: kSkyDark),
-                      label: const Text('New Bill',
-                          style: TextStyle(color: kSkyDark)),
-                      onPressed: widget.onOpenNewBill,
+                    _quickChip(
+                      icon: Icons.add_box_outlined,
+                      label: 'New Bill',
+                      primary: true,
+                      onTap: widget.onOpenNewBill,
                     ),
-                    const SizedBox(width: 6),
-                    ActionChip(
-                      backgroundColor: Colors.white.withOpacity(0.86),
-                      side: const BorderSide(color: kSkyBorder),
-                      avatar: const Icon(Icons.payments_outlined,
-                          size: 18, color: kSkyDark),
-                      label: const Text('Collect'),
-                      onPressed: () => widget.onGoTab(3),
+                    const SizedBox(width: 8),
+                    _quickChip(
+                      icon: Icons.payments_outlined,
+                      label: 'Collect',
+                      onTap: () => widget.onGoTab(3),
                     ),
-                    const SizedBox(width: 6),
-                    ActionChip(
-                      backgroundColor: Colors.white.withOpacity(0.86),
-                      side: const BorderSide(color: kSkyBorder),
-                      avatar: const Icon(Icons.inventory_2_outlined,
-                          size: 18, color: kSkyDark),
-                      label: Text('Low Stock ($lowCount)'),
-                      onPressed: () => widget.onGoTab(1),
+                    const SizedBox(width: 8),
+                    _quickChip(
+                      icon: Icons.inventory_2_outlined,
+                      label: 'Low Stock ($lowCount)',
+                      onTap: () => widget.onGoTab(1),
                     ),
-                    const SizedBox(width: 6),
-                    ActionChip(
-                      backgroundColor: Colors.white.withOpacity(0.86),
-                      side: const BorderSide(color: kSkyBorder),
-                      avatar: const Icon(Icons.nights_stay_outlined,
-                          size: 18, color: kSkyDark),
-                      label: const Text('Closing'),
-                      onPressed: widget.onOpenClosing,
+                    const SizedBox(width: 8),
+                    _quickChip(
+                      icon: Icons.nights_stay_outlined,
+                      label: 'Closing',
+                      onTap: widget.onOpenClosing,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 6),
-              GlassSurface(
+              const SizedBox(height: 8),
+              GlassCard(
                 padding: EdgeInsets.zero,
                 child: Column(
                   children: [
@@ -4513,8 +5163,13 @@ class _DashboardTabState extends State<DashboardTab> {
                       onTap: () =>
                           setState(() => _showAnalytics = !_showAnalytics),
                     ),
-                    if (_showAnalytics)
-                      Padding(
+                    AnimatedCrossFade(
+                      duration: const Duration(milliseconds: 220),
+                      crossFadeState: _showAnalytics
+                          ? CrossFadeState.showSecond
+                          : CrossFadeState.showFirst,
+                      firstChild: const SizedBox.shrink(),
+                      secondChild: Padding(
                         padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4545,6 +5200,7 @@ class _DashboardTabState extends State<DashboardTab> {
                           ],
                         ),
                       ),
+                    ),
                   ],
                 ),
               ),
@@ -4599,80 +5255,167 @@ class _DashboardTabState extends State<DashboardTab> {
           );
         }
 
-        final inv = filteredBills[idx - 1];
+        if (visibleBills.isEmpty) {
+          return const GlassEmptyState(
+            icon: Icons.receipt_long_outlined,
+            title: 'No Invoices Found',
+            subtitle: 'Tap "New Bill" below or adjust your search filter.',
+          );
+        }
+
+        final inv = visibleBills[idx - 1];
         final cancelled = BusinessData.isCancelled(inv);
+        final isEstimate = inv['docType'] == 'estimate';
+        final isWalkIn = inv['partyId'] == 'walk_in';
+
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: GlassSurface(
-            radius: 18,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              leading: Icon(
-                cancelled ? Icons.block : Icons.lock_outline_rounded,
-                size: 18,
-                color: cancelled ? Colors.redAccent : kSkyDark,
-              ),
-              title: Text(
-                '${inv['billNo']} · ${inv['partyName']}',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  decoration: cancelled ? TextDecoration.lineThrough : null,
-                ),
-              ),
-              subtitle: Text(
-                  '${inv['date']} | ${fmtINR((inv['grandTotal'] as num?) ?? 0)}${cancelled ? ' · CANCELLED' : (inv['docType'] == 'estimate' ? ' · ESTIMATE' : '')}'),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
+          padding: const EdgeInsets.symmetric(vertical: 3.5),
+          child: BouncyTap(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => openInvoicePreviewDialog(context, inv),
+            onLongPress: cancelled
+                ? () => widget.onDeleteCancelled(inv)
+                : () async {
+                    final reasonCtrl =
+                        TextEditingController(text: 'Cancelled by user');
+                    final ok = await showGlassDialog<bool>(
+                      context: context,
+                      builder: (_) => AlertDialog(
+                        title: Text('Cancel ${inv['billNo']}?'),
+                        content: TextField(
+                          controller: reasonCtrl,
+                          decoration: const InputDecoration(
+                              labelText: 'Cancellation Reason'),
+                        ),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(context, false),
+                              child: const Text('Keep')),
+                          FilledButton(
+                              onPressed: () => Navigator.pop(context, true),
+                              child: const Text('Cancel Bill')),
+                        ],
+                      ),
+                    );
+                    if (ok == true) {
+                      await widget.onCancelInvoice(inv, reasonCtrl.text.trim());
+                    }
+                  },
+            child: GlassCard(
+              radius: 18,
+              padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+              tintColor: cancelled ? const Color(0xFFFEF2F2) : null,
+              borderColor: cancelled ? const Color(0xFFFECACA) : null,
+              child: Row(
                 children: [
-                  if (cancelled)
-                    IconButton(
-                      tooltip: 'Permanently Delete Cancelled Bill',
-                      icon: const Icon(Icons.delete_forever_rounded,
-                          size: 21, color: Colors.redAccent),
-                      onPressed: () => widget.onDeleteCancelled(inv),
-                    )
-                  else
-                    IconButton(
-                      tooltip: 'Edit Bill',
-                      icon: const Icon(Icons.edit_outlined,
-                          size: 19, color: kInkMuted),
-                      onPressed: () => widget.onEditInvoice(inv),
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: cancelled
+                          ? const Color(0xFFFEE2E2)
+                          : (isEstimate ? const Color(0xFFFEF3C7) : kSkyTint),
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                  const Icon(Icons.print_outlined, color: kSkyDark, size: 20),
-                ],
-              ),
-              onTap: () => openInvoicePreviewDialog(context, inv),
-              onLongPress: cancelled
-                  ? () => widget.onDeleteCancelled(inv)
-                  : () async {
-                      final reasonCtrl =
-                          TextEditingController(text: 'Cancelled by user');
-                      final ok = await showGlassDialog<bool>(
-                        context: context,
-                        builder: (_) => AlertDialog(
-                          title: Text('Cancel ${inv['billNo']}?'),
-                          content: TextField(
-                            controller: reasonCtrl,
-                            decoration: const InputDecoration(
-                                labelText: 'Cancellation Reason'),
-                          ),
-                          actions: [
-                            TextButton(
-                                onPressed: () => Navigator.pop(context, false),
-                                child: const Text('Keep')),
-                            FilledButton(
-                                onPressed: () => Navigator.pop(context, true),
-                                child: const Text('Cancel Bill')),
+                    child: Icon(
+                      cancelled
+                          ? Icons.block_rounded
+                          : Icons.receipt_long_rounded,
+                      size: 19,
+                      color: cancelled
+                          ? Colors.redAccent
+                          : (isEstimate ? const Color(0xFFB45309) : kSkyDark),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${inv['billNo']} · ${inv['partyName']}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13.5,
+                                  color: kInkDark,
+                                  decoration: cancelled
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                ),
+                              ),
+                            ),
                           ],
                         ),
-                      );
-                      if (ok == true) {
-                        await widget.onCancelInvoice(
-                            inv, reasonCtrl.text.trim());
-                      }
-                    },
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              '${inv['date']}',
+                              style: const TextStyle(
+                                  fontSize: 11.5, color: kInkMuted),
+                            ),
+                            if (cancelled) StatusBadge.cancelled(),
+                            if (!cancelled && isEstimate)
+                              StatusBadge.estimate(),
+                            if (!cancelled && isWalkIn) StatusBadge.walkIn(),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        fmtINR((inv['grandTotal'] as num?) ?? 0),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                          color: cancelled ? Colors.redAccent : kSkyDark,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (cancelled)
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              tooltip: 'Permanently Delete Cancelled Bill',
+                              icon: const Icon(Icons.delete_forever_rounded,
+                                  size: 20, color: Colors.redAccent),
+                              onPressed: () => widget.onDeleteCancelled(inv),
+                            )
+                          else
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              tooltip: 'Edit Bill',
+                              icon: const Icon(Icons.edit_outlined,
+                                  size: 18, color: kInkMuted),
+                              onPressed: () => widget.onEditInvoice(inv),
+                            ),
+                          const SizedBox(width: 8),
+                          const Icon(Icons.print_outlined,
+                              color: kSkyDark, size: 18),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -4742,7 +5485,15 @@ class _BarRow extends StatelessWidget {
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [Text(label), Text(fmtINR(value))],
+          children: [
+            Text(label),
+            Text(
+              fmtINR(value),
+              style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: [FontFeature.tabularFigures()]),
+            ),
+          ],
         ),
         const SizedBox(height: 4),
         ClipRRect(
@@ -4979,83 +5730,101 @@ class _StockTabState extends State<StockTab> {
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
-            cacheExtent: 800,
-            padding: const EdgeInsets.fromLTRB(10, 2, 10, 110),
-            itemCount: filtered.length,
-            itemBuilder: (_, i) {
-              final s = filtered[i];
-              final qty = (s['qty'] as num?)?.toInt() ?? 0;
-              final isLow = qty <= kLowStockThreshold;
-              final sold = soldMap[s['id']?.toString() ?? ''] ?? 0;
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: GlassSurface(
-                  radius: 18,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                  tintColor: isLow ? const Color(0xFFFEF2F2) : null,
-                  borderColor: isLow ? const Color(0xFFFECACA) : null,
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('${s['name']}',
-                        style: const TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: Text(
-                        '${s['category']} | Qty: $qty | 30d: $sold | HSN: ${s['hsn'] ?? '-'}'),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(fmtINR((s['rate'] as num?) ?? 0),
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w700, color: kSkyDark)),
-                        IconButton(
-                          icon: const Icon(Icons.tune, color: kSkyDark),
-                          onPressed: () => _adjustStockDialog(context, s),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.delete_outline,
-                              color: Colors.redAccent),
-                          onPressed: () async {
-                            final ok = await showGlassDialog<bool>(
-                              context: context,
-                              builder: (_) => AlertDialog(
-                                title: Text('Delete ${s['name']}?'),
-                                content:
-                                    const Text('You can Undo right after.'),
-                                actions: [
-                                  TextButton(
-                                      onPressed: () =>
-                                          Navigator.pop(context, false),
-                                      child: const Text('Cancel')),
-                                  FilledButton(
-                                      onPressed: () =>
-                                          Navigator.pop(context, true),
-                                      child: const Text('Delete')),
-                                ],
-                              ),
-                            );
-                            if (ok != true) return;
-                            CounterFeedback.warningMedium();
-                            final prev = widget.data;
-                            final next = widget.data.stock
-                                .where((e) => e['id'] != s['id'])
-                                .toList();
-                            await widget.onSave(
-                                widget.data.copyWith(stock: next));
-                            widget.onUndo('${s['name']}', prev);
-                          },
-                        ),
-                      ],
-                    ),
-                    onTap: () => _editStockDialog(context, s),
+          child: filtered.isEmpty
+              ? const GlassEmptyState(
+                  icon: Icons.inventory_2_outlined,
+                  title: 'No Stock Items Found',
+                  subtitle: 'Tap the "+" button above to add a new stock item.',
+                )
+              : ListView.builder(
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
                   ),
+                  cacheExtent: 900,
+                  padding: const EdgeInsets.fromLTRB(10, 2, 10, 125),
+                  itemCount: filtered.length,
+                  itemBuilder: (_, i) {
+                    final s = filtered[i];
+                    final qty = (s['qty'] as num?)?.toInt() ?? 0;
+                    final isLow = qty <= kLowStockThreshold;
+                    final sold = soldMap[s['id']?.toString() ?? ''] ?? 0;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3.5),
+                      child: BouncyTap(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () => _editStockDialog(context, s),
+                        child: GlassCard(
+                          radius: 18,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 4),
+                          tintColor: isLow ? const Color(0xFFFEF2F2) : null,
+                          borderColor: isLow ? const Color(0xFFFECACA) : null,
+                          child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text('${s['name']}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700)),
+                            subtitle: Text(
+                                '${s['category']} | Qty: $qty | 30d: $sold | HSN: ${s['hsn'] ?? '-'}'),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  fmtINR((s['rate'] as num?) ?? 0),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: kSkyDark,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.tune, color: kSkyDark),
+                                  onPressed: () =>
+                                      _adjustStockDialog(context, s),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline,
+                                      color: Colors.redAccent),
+                                  onPressed: () async {
+                                    final ok = await showGlassDialog<bool>(
+                                      context: context,
+                                      builder: (_) => AlertDialog(
+                                        title: Text('Delete ${s['name']}?'),
+                                        content: const Text(
+                                            'You can Undo right after.'),
+                                        actions: [
+                                          TextButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(context, false),
+                                              child: const Text('Cancel')),
+                                          FilledButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(context, true),
+                                              child: const Text('Delete')),
+                                        ],
+                                      ),
+                                    );
+                                    if (ok != true) return;
+                                    CounterFeedback.warningMedium();
+                                    final prev = widget.data;
+                                    final next = widget.data.stock
+                                        .where((e) => e['id'] != s['id'])
+                                        .toList();
+                                    await widget.onSave(
+                                        widget.data.copyWith(stock: next));
+                                    widget.onUndo('${s['name']}', prev);
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
         ),
       ],
     );
@@ -5288,190 +6057,184 @@ class _FoldersTabState extends State<FoldersTab> {
           ),
         ),
         Expanded(
-          child: ListView.builder(
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
-            cacheExtent: 800,
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 110),
-            itemCount: parties.length,
-            itemBuilder: (_, i) {
-              final p = parties[i];
-              final id = p['id'].toString();
-              final bills = widget.data.invoices
-                  .where((inv) => inv['partyId'] == id)
-                  .toList()
-                ..sort((a, b) => (b['date']?.toString() ?? '')
-                    .compareTo(a['date']?.toString() ?? ''));
-              final pays = widget.data.payments
-                  .where((pay) => pay['partyId'] == id)
-                  .toList();
-              final returns = widget.data.creditNotes
-                  .where((cn) => cn['partyId'] == id)
-                  .toList();
-              final bal = widget.data.partyBalance(id);
-              final avgDays = widget.data.avgCollectionDays(id);
-              final settled = bal <= 0;
-              final promiseDate = p['promiseDate']?.toString() ?? '';
+          child: parties.isEmpty
+              ? const GlassEmptyState(
+                  icon: Icons.folder_open_rounded,
+                  title: 'No Parties Found',
+                  subtitle: 'Tap the person "+" icon above to add a party.',
+                )
+              : ListView.builder(
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
+                  cacheExtent: 900,
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 125),
+                  itemCount: parties.length,
+                  itemBuilder: (_, i) {
+                    final p = parties[i];
+                    final id = p['id'].toString();
+                    final bills = widget.data.invoices
+                        .where((inv) => inv['partyId'] == id)
+                        .toList()
+                      ..sort((a, b) => (b['date']?.toString() ?? '')
+                          .compareTo(a['date']?.toString() ?? ''));
+                    final pays = widget.data.payments
+                        .where((pay) => pay['partyId'] == id)
+                        .toList();
+                    final returns = widget.data.creditNotes
+                        .where((cn) => cn['partyId'] == id)
+                        .toList();
+                    final bal = widget.data.partyBalance(id);
+                    final avgDays = widget.data.avgCollectionDays(id);
+                    final settled = bal <= 0;
+                    final promiseDate = p['promiseDate']?.toString() ?? '';
 
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () => _openPartyLedgerSheet(
-                      context, p, bills, pays, returns, bal),
-                  child: GlassSurface(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(Icons.folder_rounded,
-                                color: kSkyPrimary, size: 22),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                p['name'].toString(),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 15,
-                                  color: kInkDark,
-                                ),
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4.5),
+                      child: BouncyTap(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => _openPartyLedgerSheet(
+                            context, p, bills, pays, returns, bal),
+                        child: GlassCard(
+                          padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(Icons.folder_rounded,
+                                      color: kSkyPrimary, size: 22),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      p['name'].toString(),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 15,
+                                        color: kInkDark,
+                                      ),
+                                    ),
+                                  ),
+                                  if (settled) ...[
+                                    const SizedBox(width: 6),
+                                    StatusBadge.settled(),
+                                  ],
+                                ],
                               ),
-                            ),
-                            if (settled) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFECFDF5),
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                      color: const Color(0xFFA7F3D0)),
-                                ),
-                                child: const Text(
-                                  'Settled',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFF047857),
+                              if (promiseDate.isNotEmpty && !settled)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    'Promise to Pay: $promiseDate',
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFFB45309),
+                                        fontWeight: FontWeight.w600),
                                   ),
                                 ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${bills.length} Bills | Avg ${avgDays.toStringAsFixed(0)}d | Bal: ${fmtINR(bal)}',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: kInkMuted,
+                                        fontWeight: FontWeight.w500,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures()
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: 'Edit Party',
+                                    icon: const Icon(Icons.edit_outlined,
+                                        size: 20, color: kSkyDark),
+                                    onPressed: () => _partyDialog(context, p),
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: 'Credit Note',
+                                    icon: const Icon(
+                                        Icons.assignment_return_outlined,
+                                        size: 20,
+                                        color: kInkMuted),
+                                    onPressed: () =>
+                                        _creditNoteDialog(context, p),
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: 'Ledger PDF',
+                                    icon: const Icon(Icons.picture_as_pdf,
+                                        size: 20, color: kSkyPrimary),
+                                    onPressed: () async {
+                                      final bytes =
+                                          await buildPartyLedgerPdfBytes(
+                                        p,
+                                        bills,
+                                        pays,
+                                        returns,
+                                        bal,
+                                        rangeLabel: _fyOnly
+                                            ? 'FY 2026-27 (01-04-2026 to 31-03-2027)'
+                                            : 'All Dates',
+                                        startDate: _fyOnly ? fyStart : null,
+                                        endDate: _fyOnly ? fyEnd : null,
+                                      );
+                                      await Printing.sharePdf(
+                                          bytes: bytes,
+                                          filename: '${p['name']}_ledger.pdf');
+                                    },
+                                  ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: 'Remove Party',
+                                    icon: const Icon(Icons.delete_outline,
+                                        size: 20, color: Colors.redAccent),
+                                    onPressed: () async {
+                                      final ok = await showGlassDialog<bool>(
+                                        context: context,
+                                        builder: (_) => AlertDialog(
+                                          title: Text('Remove ${p['name']}?'),
+                                          content: const Text(
+                                              'You can Undo right after.'),
+                                          actions: [
+                                            TextButton(
+                                                onPressed: () => Navigator.pop(
+                                                    context, false),
+                                                child: const Text('Cancel')),
+                                            FilledButton(
+                                                onPressed: () => Navigator.pop(
+                                                    context, true),
+                                                child: const Text('Remove')),
+                                          ],
+                                        ),
+                                      );
+                                      if (ok != true) return;
+                                      CounterFeedback.warningMedium();
+                                      final prev = widget.data;
+                                      final next = widget.data.parties
+                                          .where((e) => e['id'] != id)
+                                          .toList();
+                                      await widget.onSave(
+                                          widget.data.copyWith(parties: next));
+                                      widget.onUndo('${p['name']}', prev);
+                                    },
+                                  ),
+                                ],
                               ),
                             ],
-                          ],
-                        ),
-                        if (promiseDate.isNotEmpty && !settled)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Text(
-                              'Promise to Pay: $promiseDate',
-                              style: const TextStyle(
-                                  fontSize: 11,
-                                  color: Color(0xFFB45309),
-                                  fontWeight: FontWeight.w600),
-                            ),
                           ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${bills.length} Bills | Avg ${avgDays.toStringAsFixed(0)}d | Bal: ${fmtINR(bal)}',
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  color: kInkMuted,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              tooltip: 'Edit Party',
-                              icon: const Icon(Icons.edit_outlined,
-                                  size: 20, color: kSkyDark),
-                              onPressed: () => _partyDialog(context, p),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              tooltip: 'Credit Note',
-                              icon: const Icon(
-                                  Icons.assignment_return_outlined,
-                                  size: 20,
-                                  color: kInkMuted),
-                              onPressed: () => _creditNoteDialog(context, p),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              tooltip: 'Ledger PDF',
-                              icon: const Icon(Icons.picture_as_pdf,
-                                  size: 20, color: kSkyPrimary),
-                              onPressed: () async {
-                                final bytes = await buildPartyLedgerPdfBytes(
-                                  p,
-                                  bills,
-                                  pays,
-                                  returns,
-                                  bal,
-                                  rangeLabel: _fyOnly
-                                      ? 'FY 2026-27 (01-04-2026 to 31-03-2027)'
-                                      : 'All Dates',
-                                  startDate: _fyOnly ? fyStart : null,
-                                  endDate: _fyOnly ? fyEnd : null,
-                                );
-                                await Printing.sharePdf(
-                                    bytes: bytes,
-                                    filename: '${p['name']}_ledger.pdf');
-                              },
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              tooltip: 'Remove Party',
-                              icon: const Icon(Icons.delete_outline,
-                                  size: 20, color: Colors.redAccent),
-                              onPressed: () async {
-                                final ok = await showGlassDialog<bool>(
-                                  context: context,
-                                  builder: (_) => AlertDialog(
-                                    title: Text('Remove ${p['name']}?'),
-                                    content: const Text(
-                                        'You can Undo right after.'),
-                                    actions: [
-                                      TextButton(
-                                          onPressed: () =>
-                                              Navigator.pop(context, false),
-                                          child: const Text('Cancel')),
-                                      FilledButton(
-                                          onPressed: () =>
-                                              Navigator.pop(context, true),
-                                          child: const Text('Remove')),
-                                    ],
-                                  ),
-                                );
-                                if (ok != true) return;
-                                CounterFeedback.warningMedium();
-                                final prev = widget.data;
-                                final next = widget.data.parties
-                                    .where((e) => e['id'] != id)
-                                    .toList();
-                                await widget.onSave(
-                                    widget.data.copyWith(parties: next));
-                                widget.onUndo('${p['name']}', prev);
-                              },
-                            ),
-                          ],
                         ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
         ),
       ],
     );
@@ -5589,12 +6352,19 @@ class _FoldersTabState extends State<FoldersTab> {
                     ...bills.map((inv) {
                       final cancelled = BusinessData.isCancelled(inv);
                       return ListTile(
-                        title: Text(
-                          '${inv['billNo']} (${inv['date']})${cancelled ? ' [CANCELLED]' : ''}',
-                          style: TextStyle(
-                              decoration: cancelled
-                                  ? TextDecoration.lineThrough
-                                  : null),
+                        title: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${inv['billNo']} (${inv['date']})',
+                                style: TextStyle(
+                                    decoration: cancelled
+                                        ? TextDecoration.lineThrough
+                                        : null),
+                              ),
+                            ),
+                            if (cancelled) StatusBadge.cancelled(),
+                          ],
                         ),
                         subtitle: Text(
                             'LR: ${inv['biltyNo'] ?? '-'} | ${fmtINR((inv['grandTotal'] as num?) ?? 0)}'),
@@ -5839,9 +6609,14 @@ class _PaymentsTabState extends State<PaymentsTab> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('Pending: ${fmtINR(totalPending)}',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, color: kSkyDark)),
+              Text(
+                'Pending: ${fmtINR(totalPending)}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: kSkyDark,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
               FilterChip(
                 selectedColor: kSkyTint,
                 checkmarkColor: kSkyDark,
@@ -5857,51 +6632,63 @@ class _PaymentsTabState extends State<PaymentsTab> {
             physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 110),
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 125),
             children: [
-              ...rows.map((r) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: GlassSurface(
-                      radius: 18,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 2),
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(r.party['name'].toString(),
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle:
-                            Text('Pending Balance: ${fmtINR(r.balance)}'),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'WhatsApp Reminder',
-                              icon: const Icon(Icons.chat_rounded,
-                                  color: Color(0xFF059669)),
-                              onPressed: () {
-                                final msg =
-                                    'Dear ${r.party['name']}, your pending balance at $kFirmName is ${fmtINR(r.balance)}. Contact: $kFirmPhones.';
-                                openWhatsAppDirect(
-                                  context: context,
-                                  phoneRaw: r.party['phone']?.toString() ?? '',
-                                  message: msg,
-                                );
-                              },
-                            ),
-                            FilledButton.tonal(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: kSkyTint,
-                                foregroundColor: kSkyDark,
+              if (rows.isEmpty)
+                const GlassEmptyState(
+                  icon: Icons.verified_rounded,
+                  title: 'All Clear!',
+                  subtitle: 'No pending party balances match your filter.',
+                )
+              else
+                ...rows.map((r) => Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3.5),
+                      child: GlassCard(
+                        radius: 18,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 4),
+                        child: ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(r.party['name'].toString(),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700)),
+                          subtitle: Text(
+                            'Pending Balance: ${fmtINR(r.balance)}',
+                            style: const TextStyle(
+                                fontFeatures: [FontFeature.tabularFigures()]),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'WhatsApp Reminder',
+                                icon: const Icon(Icons.chat_rounded,
+                                    color: Color(0xFF059669)),
+                                onPressed: () {
+                                  final msg =
+                                      'Dear ${r.party['name']}, your pending balance at $kFirmName is ${fmtINR(r.balance)}. Contact: $kFirmPhones.';
+                                  openWhatsAppDirect(
+                                    context: context,
+                                    phoneRaw:
+                                        r.party['phone']?.toString() ?? '',
+                                    message: msg,
+                                  );
+                                },
                               ),
-                              onPressed: () => _collectDialog(context, r.party),
-                              child: const Text('Collect'),
-                            ),
-                          ],
+                              FilledButton.tonal(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: kSkyTint,
+                                  foregroundColor: kSkyDark,
+                                ),
+                                onPressed: () =>
+                                    _collectDialog(context, r.party),
+                                child: const Text('Collect'),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  )),
+                    )),
               if (widget.data.payments.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 const Text('Payment History (Edit / Undo)',
@@ -5914,15 +6701,19 @@ class _PaymentsTabState extends State<PaymentsTab> {
                           orElse: () => const {'name': 'Party'})['name']
                       .toString();
                   return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: GlassSurface(
+                    padding: const EdgeInsets.symmetric(vertical: 3.5),
+                    child: GlassCard(
                       radius: 18,
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 2),
+                          horizontal: 12, vertical: 4),
                       child: ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(
-                            '$partyName - ${fmtINR((pay['amount'] as num?) ?? 0)}'),
+                          '$partyName - ${fmtINR((pay['amount'] as num?) ?? 0)}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()]),
+                        ),
                         subtitle: Text(
                             '${pay['date']} | ${pay['note'] ?? ''} ${pay['allocNote'] ?? ''}'),
                         trailing: Row(
