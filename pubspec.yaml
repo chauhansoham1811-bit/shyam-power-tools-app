@@ -21,6 +21,8 @@ dependencies:
   
 
 dev_dependencies:
+  flutter_launcher_icons: ^0.14.4
+    
   flutter_test:
     sdk: flutter
   flutter_launcher_icons: ^0.14.4
@@ -36,3 +38,10 @@ flutter_launcher_icons:
   image_path: "app_icon.png"
   adaptive_icon_background: "#E0F2FE"
   adaptive_icon_foreground: "app_icon.png"
+  
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/app_icon.png"
+  adaptive_icon_background: "#E0F2FE"
+  adaptive_icon_foreground: "assets/icon/app_icon.png"
