@@ -31,13 +31,6 @@ flutter:
   uses-material-design: true
   assets:
     - app_icon.png
-
-flutter_launcher_icons:
-  android: true
-  ios: true
-  image_path: "app_icon.png"
-  adaptive_icon_background: "#E0F2FE"
-  adaptive_icon_foreground: "app_icon.png"
   
 flutter_launcher_icons:
   android: true
