@@ -1,37 +1,33 @@
-name: shyam_power_tools
-description: Counter-first billing, stock, and party ledger app for Shyam Power Tools.
-publish_to: "none"
+name: shyam_power_tools_app
+description: Shyam Power Tools Billing & Inventory App
+publish_to: 'none'
 version: 1.0.0+1
 
 environment:
-  sdk: ">=3.3.0 <4.0.0"
+  sdk: '>=3.4.0 <4.0.0'
 
 dependencies:
   flutter:
     sdk: flutter
-  firebase_core: ^3.15.2
-  firebase_auth: ^5.6.0
-  cloud_firestore: ^5.6.11
-  flutter_local_notifications: ^18.0.1
+  cupertino_icons: ^1.0.8
+  firebase_core: ^3.6.0
+  firebase_auth: ^5.3.1
+  cloud_firestore: ^5.4.4
   intl: ^0.19.0
   pdf: ^3.11.1
   printing: ^5.13.3
-  timezone: ^0.9.4
   url_launcher: ^6.3.1
-  
+  flutter_local_notifications: ^17.2.4
+  timezone: ^0.9.4
 
 dev_dependencies:
-  flutter_launcher_icons: ^0.14.4
-    
   flutter_test:
     sdk: flutter
   flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
-  assets:
-    - app_icon.png
-  
+
 flutter_launcher_icons:
   android: true
   ios: false
