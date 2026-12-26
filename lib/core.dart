@@ -121,7 +121,7 @@ String buildStylishWhatsAppReminder({
       ? '\n• Reference: ${extraNote.trim()}'
       : '';
   return '''*$kFirmName*
-_Account Statement Reminder · $todayDisp_
+_Account Statement Reminder · ${todayDisp}_
 
 Dear *$partyName*,
 
