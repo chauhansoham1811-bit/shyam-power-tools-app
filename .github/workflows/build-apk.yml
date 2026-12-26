@@ -72,6 +72,10 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
+      - name: Generate App Icons
+        run: dart run flutter_launcher_icons
+
+
       - name: Build Release APK
         run: flutter build apk --release --no-tree-shake-icons
 
