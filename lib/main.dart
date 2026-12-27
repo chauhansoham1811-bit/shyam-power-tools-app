@@ -28,6 +28,8 @@ void main() async {
   runApp(const ShyamPowerToolsApp());
 }
 
+double _exact2(double val) => double.parse(val.toStringAsFixed(2));
+
 Future<void> _commitBatchedWrites(
   FirebaseFirestore db,
   List<void Function(WriteBatch)> ops,
@@ -1637,13 +1639,13 @@ class _HomeShellState extends State<HomeShell> {
       0,
       (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0),
     );
-    final discount = double.tryParse(discCtrl.text.trim()) ?? 0;
-    final transport = double.tryParse(transCtrl.text.trim()) ?? 0;
+    final discount = _exact2(double.tryParse(discCtrl.text.trim()) ?? 0);
+    final transport = _exact2(double.tryParse(transCtrl.text.trim()) ?? 0);
     final beforeRound =
         (rawSum - discount + transport).clamp(0.0, double.infinity);
-    final rounded = beforeRound.roundToDouble();
-    final roundOff = rounded - beforeRound;
-    final prevDue = (oldInv['previousBalance'] as num?)?.toDouble() ?? 0;
+    final exactTotal = _exact2(beforeRound);
+    const roundOff = 0.0;
+    final prevDue = _exact2((oldInv['previousBalance'] as num?)?.toDouble() ?? 0);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
     final updatedInv = {
@@ -1654,8 +1656,8 @@ class _HomeShellState extends State<HomeShell> {
       'discount': discount,
       'transport': transport,
       'roundOff': roundOff,
-      'grandTotal': rounded,
-      'netPayable': rounded + prevDue,
+      'grandTotal': exactTotal,
+      'netPayable': _exact2(exactTotal + prevDue),
       'updatedAtMs': nowMs,
     };
 
@@ -1752,8 +1754,9 @@ class _HomeShellState extends State<HomeShell> {
     if (ok != true) return;
     final name = nameCtrl.text.trim();
     final qty = (int.tryParse(qtyCtrl.text.trim()) ?? 0).clamp(1, 999999);
-    final rate =
-        (double.tryParse(rateCtrl.text.trim()) ?? 0).clamp(0.0, 99999999.0);
+    final rate = _exact2(
+      (double.tryParse(rateCtrl.text.trim()) ?? 0).clamp(0.0, 99999999.0),
+    );
     if (name.isEmpty) return;
 
     CounterFeedback.itemAdded();
@@ -1766,7 +1769,7 @@ class _HomeShellState extends State<HomeShell> {
       'category': 'Manual',
       'qty': qty,
       'rate': rate,
-      'amount': qty * rate,
+      'amount': _exact2(qty * rate),
     });
   }
 
@@ -1810,7 +1813,7 @@ class _HomeShellState extends State<HomeShell> {
       JsonMap stockItem,
     ) {
       final itemId = stockItem['id'].toString();
-      final rate = rateForPartyItem(walkInMode ? null : partyId, stockItem);
+      final rate = _exact2(rateForPartyItem(walkInMode ? null : partyId, stockItem));
       final idx = draftItems.indexWhere((e) => e['itemId'] == itemId);
       CounterFeedback.itemAdded();
       if (idx >= 0) {
@@ -1819,7 +1822,7 @@ class _HomeShellState extends State<HomeShell> {
         draftItems[idx] = {
           ...draftItems[idx],
           'qty': nextQty,
-          'amount': nextQty * curRate,
+          'amount': _exact2(nextQty * curRate),
         };
       } else {
         draftItems.add({
@@ -1880,18 +1883,18 @@ class _HomeShellState extends State<HomeShell> {
               (partyObj['creditLimit'] as num?)?.toDouble() ?? 0;
           final prevBalance = effectiveWalkIn
               ? 0.0
-              : d.partyBalance(partyId ?? '').clamp(0.0, double.infinity);
+              : _exact2(d.partyBalance(partyId ?? '').clamp(0.0, double.infinity));
           final rawSum = draftItems.fold<double>(
             0,
             (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0),
           );
-          final discount = double.tryParse(discCtrl.text.trim()) ?? 0;
-          final transport = double.tryParse(transCtrl.text.trim()) ?? 0;
+          final discount = _exact2(double.tryParse(discCtrl.text.trim()) ?? 0);
+          final transport = _exact2(double.tryParse(transCtrl.text.trim()) ?? 0);
           final beforeRound =
               (rawSum - discount + transport).clamp(0.0, double.infinity);
-          final billTotal = beforeRound.roundToDouble();
-          final roundOff = billTotal - beforeRound;
-          final netPayable = billTotal + prevBalance;
+          final billTotal = _exact2(beforeRound);
+          const roundOff = 0.0;
+          final netPayable = _exact2(billTotal + prevBalance);
           final overCreditLimit = creditLimit > 0 && netPayable > creditLimit;
 
           final billDateIso = DateFormat('yyyy-MM-dd').format(selectedDate);
@@ -1902,7 +1905,7 @@ class _HomeShellState extends State<HomeShell> {
                   inv['date'] == billDateIso &&
                   (((inv['grandTotal'] as num?)?.toDouble() ?? 0) - billTotal)
                           .abs() <
-                      1);
+                      0.01);
 
           final lastPartyBill = effectiveWalkIn
               ? const <String, dynamic>{}
@@ -2573,10 +2576,8 @@ class _HomeShellState extends State<HomeShell> {
                                                   discount +
                                                   transport)
                                               .clamp(0.0, double.infinity);
-                                          final cleanTotal =
-                                              cleanBefore.roundToDouble();
-                                          final cleanRound =
-                                              cleanTotal - cleanBefore;
+                                          final cleanTotal = _exact2(cleanBefore);
+                                          const cleanRound = 0.0;
 
                                           final finalPartyId = effectiveWalkIn
                                               ? 'walk_in'
@@ -2612,7 +2613,7 @@ class _HomeShellState extends State<HomeShell> {
                                             'grandTotal': cleanTotal,
                                             'previousBalance': prevBalance,
                                             'netPayable':
-                                                cleanTotal + prevBalance,
+                                                _exact2(cleanTotal + prevBalance),
                                           };
 
                                           final updatedStock =
