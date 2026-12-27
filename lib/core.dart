@@ -65,20 +65,47 @@ const FirebaseOptions kFirebaseOptions = FirebaseOptions(
   measurementId: 'G-2JR67WF2H9',
 );
 
-final NumberFormat _inrFmt = NumberFormat.currency(
+final NumberFormat _inrIntFmt = NumberFormat.currency(
   locale: 'en_IN',
   symbol: '₹',
   decimalDigits: 0,
 );
 
-final NumberFormat _pdfRsFmt = NumberFormat.currency(
+final NumberFormat _inrDecFmt = NumberFormat.currency(
+  locale: 'en_IN',
+  symbol: '₹',
+  decimalDigits: 2,
+);
+
+final NumberFormat _pdfIntFmt = NumberFormat.currency(
   locale: 'en_IN',
   symbol: 'Rs. ',
   decimalDigits: 0,
 );
 
-String fmtINR(num value) => _inrFmt.format(value);
-String fmtPdfRs(num value) => _pdfRsFmt.format(value);
+final NumberFormat _pdfDecFmt = NumberFormat.currency(
+  locale: 'en_IN',
+  symbol: 'Rs. ',
+  decimalDigits: 2,
+);
+
+String fmtINR(num value) {
+  if (!value.isFinite) return '₹0';
+  final v = double.parse(value.toStringAsFixed(2));
+  if (v == 0) return _inrIntFmt.format(0);
+  return v == v.truncateToDouble()
+      ? _inrIntFmt.format(v)
+      : _inrDecFmt.format(v);
+}
+
+String fmtPdfRs(num value) {
+  if (!value.isFinite) return 'Rs. 0';
+  final v = double.parse(value.toStringAsFixed(2));
+  if (v == 0) return _pdfIntFmt.format(0);
+  return v == v.truncateToDouble()
+      ? _pdfIntFmt.format(v)
+      : _pdfDecFmt.format(v);
+}
 
 DateTime todayDateOnly() {
   final now = DateTime.now();
@@ -609,11 +636,17 @@ class SmoothInrText extends StatelessWidget {
     final mergedStyle = (style ?? const TextStyle()).copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
     );
+    final safeVal = value.isFinite ? value : 0.0;
+    final target = double.parse(safeVal.toStringAsFixed(2));
+    final isWhole = target == target.truncateToDouble();
     return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: value),
+      tween: Tween(begin: 0, end: target),
       duration: const Duration(milliseconds: 350),
       curve: Curves.easeOutCubic,
-      builder: (_, v, __) => Text(fmtINR(v), style: mergedStyle),
+      builder: (_, v, __) => Text(
+        isWhole ? _inrIntFmt.format(v.round()) : _inrDecFmt.format(v),
+        style: mergedStyle,
+      ),
     );
   }
 }
