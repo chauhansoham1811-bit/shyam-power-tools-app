@@ -1,18 +1,202 @@
+import 'dart:typed_data';
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import 'core.dart';
 import 'models.dart';
 import 'pdf_engine.dart';
 
+double _round2(double v) => double.parse(v.toStringAsFixed(2));
+
+int? _avgCollectionDays(BusinessData d, String partyId) {
+  final bills = d.invoices
+      .where((i) => !BusinessData.isCancelled(i) && i['partyId'] == partyId)
+      .map((i) => DateTime.tryParse(i['date']?.toString() ?? ''))
+      .whereType<DateTime>()
+      .toList()
+    ..sort();
+  final pays = d.payments
+      .where((p) => p['partyId'] == partyId)
+      .map((p) => DateTime.tryParse(p['date']?.toString() ?? ''))
+      .whereType<DateTime>()
+      .toList()
+    ..sort();
+
+  if (bills.isEmpty || pays.isEmpty) return null;
+  int totalDays = 0;
+  int count = 0;
+  for (final p in pays) {
+    DateTime? matchedBill;
+    for (final b in bills) {
+      if (!b.isAfter(p)) matchedBill = b;
+    }
+    if (matchedBill != null) {
+      final diff = p.difference(matchedBill).inDays;
+      if (diff >= 0 && diff <= 365) {
+        totalDays += diff;
+        count++;
+      }
+    }
+  }
+  if (count == 0) return null;
+  return (totalDays / count).round();
+}
+
+Future<Uint8List> _buildPartyStatementPdf({
+  required BusinessData data,
+  required JsonMap party,
+}) async {
+  final partyId = party['id'].toString();
+  final partyName = party['name']?.toString() ?? 'Party';
+  final phone = party['phone']?.toString() ?? '';
+  final city = party['city']?.toString() ?? '';
+  final opening = _round2((party['openingBalance'] as num?)?.toDouble() ?? 0);
+  final closing = data.partyBalance(partyId);
+  final todayDisp = DateFormat('dd-MM-yyyy').format(DateTime.now());
+
+  final entries = >[];
+  for (final inv in data.invoices) {
+    if (BusinessData.isCancelled(inv) || inv['partyId'] != partyId) continue;
+    entries.add({
+      'date': inv['date']?.toString() ?? '',
+      'ref': inv['billNo']?.toString() ?? 'Bill',
+      'desc': 'Invoice${(inv['biltyNo']?.toString().isNotEmpty ?? false) ? ' (LR: ${inv['biltyNo']})' : ''}',
+      'debit': _round2((inv['grandTotal'] as num?)?.toDouble() ?? 0),
+      'credit': 0.0,
+    });
+  }
+  for (final p in data.payments) {
+    if (p['partyId'] != partyId) continue;
+    entries.add({
+      'date': p['date']?.toString() ?? '',
+      'ref': p['mode']?.toString() ?? 'Cash',
+      'desc': 'Payment${(p['note']?.toString().isNotEmpty ?? false) ? ' - ${p['note']}' : ''}',
+      'debit': 0.0,
+      'credit': _round2((p['amount'] as num?)?.toDouble() ?? 0),
+    });
+  }
+  for (final c in data.creditNotes) {
+    if (c['partyId'] != partyId) continue;
+    entries.add({
+      'date': c['date']?.toString() ?? '',
+      'ref': 'CN',
+      'desc': 'Credit Note${(c['reason']?.toString().isNotEmpty ?? false) ? ' - ${c['reason']}' : ''}',
+      'debit': 0.0,
+      'credit': _round2((c['amount'] as num?)?.toDouble() ?? 0),
+    });
+  }
+  entries.sort((a, b) => a['date'].toString().compareTo(b['date'].toString()));
+
+  double running = opening;
+  final rows = <List<String>>[
+    [
+      '-',
+      'OPENING',
+      'Opening Balance',
+      opening > 0 ? fmtPdfRs(opening) : '-',
+      opening < 0 ? fmtPdfRs(opening.abs()) : '-',
+      '${fmtPdfRs(running.abs())} ${running >= 0 ? 'Dr' : 'Cr'}',
+    ],
+  ];
+
+  for (final e in entries) {
+    final dr = (e['debit'] as num).toDouble();
+    final cr = (e['credit'] as num).toDouble();
+    running = _round2(running + dr - cr);
+    rows.add([
+      e['date'].toString(),
+      e['ref'].toString(),
+      e['desc'].toString(),
+      dr > 0 ? fmtPdfRs(dr) : '-',
+      cr > 0 ? fmtPdfRs(cr) : '-',
+      '${fmtPdfRs(running.abs())} ${running >= 0 ? 'Dr' : 'Cr'}',
+    ]);
+  }
+
+  final doc = pw.Document();
+  doc.addPage(
+    pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.all(24),
+      build: (_) => [
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  kFirmName,
+                  style: pw.TextStyle(
+                    fontSize: 18,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.Text(kFirmAddress, style: const pw.TextStyle(fontSize: 10)),
+                pw.Text('Ph: $kFirmPhones',
+                    style: const pw.TextStyle(fontSize: 10)),
+              ],
+            ),
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Text(
+                  'ACCOUNT STATEMENT',
+                  style: pw.TextStyle(
+                    fontSize: 13,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.Text('Date: $todayDisp',
+                    style: const pw.TextStyle(fontSize: 10)),
+              ],
+            ),
+          ],
+        ),
+        pw.Divider(),
+        pw.SizedBox(height: 6),
+        pw.Text(
+          'Party: $partyName${phone.isNotEmpty ? ' | Ph: $phone' : ''}${city.isNotEmpty ? ' | $city' : ''}',
+          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+        ),
+        pw.SizedBox(height: 4),
+        pw.Text(
+          closing > 0
+              ? 'Closing Balance (Pending Due): ${fmtPdfRs(closing)}'
+              : (closing < 0
+                  ? 'Closing Balance (Advance / Credit): ${fmtPdfRs(closing.abs())}'
+                  : 'Closing Balance: Settled (Rs. 0)'),
+          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+        ),
+        pw.SizedBox(height: 10),
+        pw.TableHelper.fromTextArray(
+          headerStyle: pw.TextStyle(
+            fontSize: 9.5,
+            fontWeight: pw.FontWeight.bold,
+          ),
+          cellStyle: const pw.TextStyle(fontSize: 9),
+          headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
+          headers: const ['Date', 'Ref', 'Particulars', 'Debit', 'Credit', 'Balance'],
+          data: rows,
+        ),
+      ],
+    ),
+  );
+  return doc.save();
+}
+
 class FoldersTab extends StatefulWidget {
   final BusinessData data;
   final Future<void> Function(BusinessData) onSave;
   final Future<void> Function(JsonMap, String) onCancelInvoice;
+  final Future<void> Function(JsonMap)? onReopenInvoice;
+  final Future<void> Function(JsonMap)? onEditInvoice;
   final Future<void> Function(JsonMap) onDeleteCancelled;
   final void Function(String, BusinessData) onUndo;
 
@@ -21,6 +205,8 @@ class FoldersTab extends StatefulWidget {
     required this.data,
     required this.onSave,
     required this.onCancelInvoice,
+    this.onReopenInvoice,
+    this.onEditInvoice,
     required this.onDeleteCancelled,
     required this.onUndo,
   });
@@ -31,35 +217,43 @@ class FoldersTab extends StatefulWidget {
 
 class _FoldersTabState extends State<FoldersTab> {
   String _query = '';
-  bool _fyOnly = true;
+  String _filter = 'All';
 
   @override
   Widget build(BuildContext context) {
+    final d = widget.data;
+    final overduePartyIds = d
+        .overdueInvoices21Days()
+        .map((i) => i['partyId']?.toString() ?? '')
+        .toSet();
     final q = _query.trim().toLowerCase();
-    final parties = widget.data.parties.where((p) {
+
+    final list = d.parties.where((p) {
+      final id = p['id'].toString();
+      final bal = d.partyBalance(id);
+      if (_filter == 'Due' && bal <= 0) return false;
+      if (_filter == 'Advance' && bal >= 0) return false;
+      if (_filter == 'Overdue' && !overduePartyIds.contains(id)) return false;
+      if (q.isEmpty) return true;
       final name = p['name']?.toString().toLowerCase() ?? '';
       final phone = p['phone']?.toString().toLowerCase() ?? '';
-      final matchParty = q.isEmpty || name.contains(q) || phone.contains(q);
-      final matchBilty = q.isNotEmpty &&
-          widget.data.invoices.any((inv) =>
-              inv['partyId'] == p['id'] &&
-              (inv['biltyNo']?.toString().toLowerCase() ?? '').contains(q));
-      return matchParty || matchBilty;
-    }).toList();
-
-    final fyStart = DateTime(2026, 4, 1);
-    final fyEnd = DateTime(2027, 3, 31);
+      final city = p['city']?.toString().toLowerCase() ?? '';
+      return name.contains(q) || phone.contains(q) || city.contains(q);
+    }).toList()
+      ..sort((a, b) => d
+          .partyLastActivityMs(b['id'].toString())
+          .compareTo(d.partyLastActivityMs(a['id'].toString())));
 
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
           child: Row(
             children: [
               Expanded(
                 child: TextField(
                   decoration: const InputDecoration(
-                    labelText: 'Search Party Folder, Phone or LR No.',
+                    labelText: 'Search Party Name, Phone or City',
                     prefixIcon: Icon(Icons.search),
                     isDense: true,
                   ),
@@ -70,233 +264,194 @@ class _FoldersTabState extends State<FoldersTab> {
               IconButton.filledTonal(
                 style: IconButton.styleFrom(backgroundColor: kSkyTint),
                 tooltip: 'Add Party',
-                icon: const Icon(Icons.person_add, color: kSkyDark),
+                icon: const Icon(Icons.person_add_alt_1_rounded,
+                    color: kSkyDark),
                 onPressed: () => _partyDialog(context, null),
               ),
             ],
           ),
         ),
-        Padding(
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
             children: [
-              FilterChip(
-                selectedColor: kSkyTint,
-                checkmarkColor: kSkyDark,
-                label: const Text('FY 2026-27 PDF Filter'),
-                selected: _fyOnly,
-                onSelected: (v) => setState(() => _fyOnly = v),
-              ),
-              const Spacer(),
-              Text(
-                '${parties.length} Parties',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: kInkMuted,
+              for (final f in const ['All', 'Due', 'Advance', 'Overdue'])
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    selectedColor: kSkyTint,
+                    label: Text(
+                      f == 'Due'
+                          ? 'Pending Due'
+                          : (f == 'Advance' ? 'Advance / Credit' : f),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    selected: _filter == f,
+                    onSelected: (_) => setState(() => _filter = f),
+                  ),
                 ),
-              ),
             ],
           ),
         ),
         Expanded(
-          child: parties.isEmpty
+          child: list.isEmpty
               ? const GlassEmptyState(
-                  icon: Icons.folder_open_rounded,
+                  icon: Icons.folder_shared_rounded,
                   title: 'No Parties Found',
-                  subtitle: 'Tap the person "+" icon above to add a party.',
+                  subtitle: 'Tap the "+" button above to add a party folder.',
                 )
               : ListView.builder(
                   addAutomaticKeepAlives: false,
+                  cacheExtent: 900,
                   physics: const BouncingScrollPhysics(
                     parent: AlwaysScrollableScrollPhysics(),
                   ),
-                  cacheExtent: 900,
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 125),
-                  itemCount: parties.length,
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 125),
+                  itemCount: list.length,
                   itemBuilder: (_, i) {
-                    final p = parties[i];
+                    final p = list[i];
                     final id = p['id'].toString();
-                    final bills = widget.data.invoices
-                        .where((inv) => inv['partyId'] == id)
-                        .toList()
-                      ..sort((a, b) => BusinessData.sortTimestampMs(b)
-                          .compareTo(BusinessData.sortTimestampMs(a)));
-                    final pays = widget.data.payments
-                        .where((pay) => pay['partyId'] == id)
-                        .toList();
-                    final returns = widget.data.creditNotes
-                        .where((cn) => cn['partyId'] == id)
-                        .toList();
-                    final bal = widget.data.partyBalance(id);
-                    final avgDays = widget.data.avgCollectionDays(id);
-                    final settled = bal <= 0;
-                    final promiseDate = p['promiseDate']?.toString() ?? '';
+                    final bal = d.partyBalance(id);
+                    final isOverdue = overduePartyIds.contains(id);
+                    final avgDays = _avgCollectionDays(d, id);
+                    final creditLimit =
+                        (p['creditLimit'] as num?)?.toDouble() ?? 0;
+                    final overLimit = creditLimit > 0 && bal > creditLimit;
 
                     return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4.5),
+                      padding: const EdgeInsets.symmetric(vertical: 4),
                       child: BouncyTap(
-                        borderRadius: BorderRadius.circular(20),
-                        onTap: () => _openPartyLedgerSheet(
-                          context,
-                          p,
-                          bills,
-                          pays,
-                          returns,
-                          bal,
-                        ),
+                        onTap: () => _openPartyFolderSheet(context, p),
                         child: GlassCard(
-                          padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          radius: 18,
+                          borderColor:
+                              (isOverdue || overLimit)
+                                  ? const Color(0xFFFECACA)
+                                  : null,
+                          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                          child: Row(
                             children: [
-                              Row(
-                                children: [
-                                  const Icon(Icons.folder_rounded,
-                                      color: kSkyPrimary, size: 22),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      p['name'].toString(),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 15,
-                                        color: kInkDark,
-                                      ),
-                                    ),
-                                  ),
-                                  if (settled) ...[
-                                    const SizedBox(width: 6),
-                                    StatusBadge.settled(),
-                                  ],
-                                ],
-                              ),
-                              if (promiseDate.isNotEmpty && !settled)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Text(
-                                    'Promise to Pay: $promiseDate',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: Color(0xFFB45309),
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: bal < 0
+                                      ? const Color(0xFFECFDF5)
+                                      : (isOverdue
+                                          ? const Color(0xFFFEF2F2)
+                                          : kSkyTint),
+                                  borderRadius: BorderRadius.circular(13),
                                 ),
-                              const SizedBox(height: 6),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '${bills.length} Bills | Avg ${avgDays.toStringAsFixed(0)}d | Bal: ${fmtINR(bal)}',
+                                child: Icon(
+                                  Icons.folder_rounded,
+                                  color: bal < 0
+                                      ? const Color(0xFF047857)
+                                      : (isOverdue
+                                          ? Colors.redAccent
+                                          : kSkyDark),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            p['name'].toString(),
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 14.5,
+                                              color: kInkDark,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        if (bal < 0)
+                                          const StatusBadge(
+                                            label: 'ADVANCE',
+                                            bgColor: Color(0xFFECFDF5),
+                                            borderColor: Color(0xFFA7F3D0),
+                                            textColor: Color(0xFF047857),
+                                          )
+                                        else if (bal == 0)
+                                          StatusBadge.settled()
+                                        else if (isOverdue)
+                                          const StatusBadge(
+                                            label: '21D+ DUE',
+                                            bgColor: Color(0xFFFEF2F2),
+                                            borderColor: Color(0xFFFECACA),
+                                            textColor: Color(0xFFB91C1C),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${(p['phone']?.toString().isNotEmpty ?? false) ? p['phone'] : 'No phone'}${(p['city']?.toString().isNotEmpty ?? false) ? ' · ${p['city']}' : ''}${avgDays != null ? ' · Avg ${avgDays}d' : ''}',
                                       style: const TextStyle(
-                                        fontSize: 12.5,
+                                        fontSize: 11.5,
                                         color: kInkMuted,
-                                        fontWeight: FontWeight.w500,
-                                        fontFeatures: [
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      bal > 0
+                                          ? 'Pending Due: ${fmtINR(bal)}'
+                                          : (bal < 0
+                                              ? 'Advance / Credit: ${fmtINR(bal.abs())}'
+                                              : 'Settled (₹0)'),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: bal > 0
+                                            ? const Color(0xFFB45309)
+                                            : (bal < 0
+                                                ? const Color(0xFF047857)
+                                                : kInkMuted),
+                                        fontFeatures: const [
                                           FontFeature.tabularFigures()
                                         ],
                                       ),
                                     ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'WhatsApp Reminder',
+                                icon: const Icon(Icons.chat_rounded,
+                                    size: 20, color: Color(0xFF059669)),
+                                onPressed: () => openWhatsAppDirect(
+                                  context: context,
+                                  phoneRaw: p['phone']?.toString() ?? '',
+                                  message: buildStylishWhatsAppReminder(
+                                    partyName: p['name'].toString(),
+                                    balance: bal,
                                   ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    tooltip: 'WhatsApp Reminder',
-                                    icon: const Icon(Icons.chat_rounded,
-                                        size: 20, color: Color(0xFF059669)),
-                                    onPressed: () {
-                                      CounterFeedback.tapLight();
-                                      openWhatsAppDirect(
-                                        context: context,
-                                        phoneRaw: p['phone']?.toString() ?? '',
-                                        message: buildStylishWhatsAppReminder(
-                                          partyName: p['name'].toString(),
-                                          balance: bal,
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    tooltip: 'Edit Party',
-                                    icon: const Icon(Icons.edit_outlined,
-                                        size: 20, color: kSkyDark),
-                                    onPressed: () => _partyDialog(context, p),
-                                  ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    tooltip: 'Credit Note',
-                                    icon: const Icon(
-                                      Icons.assignment_return_outlined,
-                                      size: 20,
-                                      color: kInkMuted,
-                                    ),
-                                    onPressed: () =>
-                                        _creditNoteDialog(context, p),
-                                  ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    tooltip: 'Ledger PDF',
-                                    icon: const Icon(Icons.picture_as_pdf,
-                                        size: 20, color: kSkyPrimary),
-                                    onPressed: () async {
-                                      final bytes =
-                                          await buildPartyLedgerPdfBytes(
-                                        p,
-                                        bills,
-                                        pays,
-                                        returns,
-                                        bal,
-                                        rangeLabel: _fyOnly
-                                            ? 'FY 2026-27 (01-04-2026 to 31-03-2027)'
-                                            : 'All Dates',
-                                        startDate: _fyOnly ? fyStart : null,
-                                        endDate: _fyOnly ? fyEnd : null,
-                                      );
-                                      await Printing.sharePdf(
-                                        bytes: bytes,
-                                        filename: '${p['name']}_ledger.pdf',
-                                      );
-                                    },
-                                  ),
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    tooltip: 'Remove Party',
-                                    icon: const Icon(Icons.delete_outline,
-                                        size: 20, color: Colors.redAccent),
-                                    onPressed: () async {
-                                      final ok = await showGlassDialog<bool>(
-                                        context: context,
-                                        builder: (_) => AlertDialog(
-                                          title: Text('Remove ${p['name']}?'),
-                                          content: const Text(
-                                              'You can Undo right after.'),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () =>
-                                                  Navigator.pop(context, false),
-                                              child: const Text('Cancel'),
-                                            ),
-                                            FilledButton(
-                                              onPressed: () =>
-                                                  Navigator.pop(context, true),
-                                              child: const Text('Remove'),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                      if (ok != true) return;
-                                      CounterFeedback.warningMedium();
-                                      final prev = widget.data;
-                                      final next = widget.data.parties
-                                          .where((e) => e['id'] != id)
-                                          .toList();
-                                      await widget.onSave(
-                                          widget.data.copyWith(parties: next));
-                                      widget.onUndo('${p['name']}', prev);
-                                    },
+                                ),
+                              ),
+                              PopupMenuButton<String>(
+                                onSelected: (action) async {
+                                  if (action == 'edit') {
+                                    await _partyDialog(context, p);
+                                  } else if (action == 'delete') {
+                                    await _deleteParty(context, p);
+                                  }
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                      value: 'edit', child: Text('Edit Party')),
+                                  PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text('Remove Party',
+                                        style:
+                                            TextStyle(color: Colors.redAccent)),
                                   ),
                                 ],
                               ),
@@ -312,273 +467,33 @@ class _FoldersTabState extends State<FoldersTab> {
     );
   }
 
-  Future<void> _creditNoteDialog(BuildContext context, JsonMap party) async {
-    final amtCtrl = TextEditingController();
-    final reasonCtrl = TextEditingController(text: 'Sales Return');
-    DateTime selectedDate = todayDateOnly();
-
+  Future<void> _deleteParty(BuildContext context, JsonMap p) async {
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text('Credit Note — ${party['name']}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: amtCtrl,
-                autofocus: true,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Return Amount'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: reasonCtrl,
-                decoration: const InputDecoration(labelText: 'Reason'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.calendar_today, size: 15),
-                label: Text(
-                  'Date: ${DateFormat('dd-MM-yyyy').format(selectedDate)}',
-                ),
-                onPressed: () async {
-                  final today = todayDateOnly();
-                  final picked = await showDatePicker(
-                    context: ctx,
-                    initialDate: selectedDate.isAfter(today)
-                        ? today
-                        : selectedDate,
-                    firstDate: DateTime(2024, 1, 1),
-                    lastDate: today,
-                  );
-                  if (picked != null && !isFutureDate(picked)) {
-                    setLocal(() => selectedDate = picked);
-                  }
-                },
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Save'),
-            ),
-          ],
+      builder: (_) => AlertDialog(
+        title: Text('Remove ${p['name']}?'),
+        content: const Text(
+          'Party folder will be removed from the list. You can tap Undo right after.',
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
       ),
     );
-    final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
-    if (ok != true || amt <= 0) return;
-
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final pId = party['id'].toString();
-    final nextNotes = [
-      {
-        'id': 'cn_$nowMs',
-        'createdAtMs': nowMs,
-        'updatedAtMs': nowMs,
-        'partyId': pId,
-        'date': DateFormat('yyyy-MM-dd').format(selectedDate),
-        'amount': amt,
-        'reason': reasonCtrl.text.trim(),
-      },
-      ...widget.data.creditNotes,
-    ];
-    final updatedParty = {...party, 'updatedAtMs': nowMs};
-    final nextParties = List<JsonMap>.from(widget.data.parties)
-      ..removeWhere((e) => e['id'].toString() == pId)
-      ..insert(0, updatedParty);
-
-    CounterFeedback.billSaved();
-    await widget.onSave(
-      widget.data.copyWith(creditNotes: nextNotes, parties: nextParties),
-    );
-  }
-
-  void _openPartyLedgerSheet(
-    BuildContext context,
-    JsonMap party,
-    List<JsonMap> bills,
-    List<JsonMap> pays,
-    List<JsonMap> returns,
-    double bal,
-  ) {
-    final reminderText = buildStylishWhatsAppReminder(
-      partyName: party['name'].toString(),
-      balance: bal,
-    );
-
-    showGlassSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.78,
-        builder: (_, ctrl) => Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${party['name']} Ledger',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Open in WhatsApp',
-                        icon: const Icon(Icons.chat_rounded,
-                            color: Color(0xFF059669)),
-                        onPressed: () => openWhatsAppDirect(
-                          context: context,
-                          phoneRaw: party['phone']?.toString() ?? '',
-                          message: reminderText,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Share Ledger PDF',
-                        icon: const Icon(Icons.share, color: kSkyDark),
-                        onPressed: () async {
-                          final bytes = await buildPartyLedgerPdfBytes(
-                            party,
-                            bills,
-                            pays,
-                            returns,
-                            bal,
-                          );
-                          await Printing.sharePdf(
-                            bytes: bytes,
-                            filename: '${party['name']}_ledger.pdf',
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              Text(
-                'Balance: ${fmtINR(bal)} | Ph: ${party['phone'] ?? '-'}',
-                style: const TextStyle(
-                  color: kSkyDark,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-              const Divider(),
-              Expanded(
-                child: ListView(
-                  controller: ctrl,
-                  physics: const BouncingScrollPhysics(),
-                  children: [
-                    if (bills.isEmpty && pays.isEmpty && returns.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(20),
-                        child: Text(
-                          'No ledger transactions yet.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: kInkMuted),
-                        ),
-                      ),
-                    ...bills.map((inv) {
-                      final cancelled = BusinessData.isCancelled(inv);
-                      return ListTile(
-                        title: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${inv['billNo']} (${inv['date']})',
-                                style: TextStyle(
-                                  decoration: cancelled
-                                      ? TextDecoration.lineThrough
-                                      : null,
-                                ),
-                              ),
-                            ),
-                            if (cancelled) StatusBadge.cancelled(),
-                          ],
-                        ),
-                        subtitle: Text(
-                          'LR: ${inv['biltyNo'] ?? '-'} | ${fmtINR((inv['grandTotal'] as num?) ?? 0)}',
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.preview_rounded,
-                                  color: kSkyDark),
-                              onPressed: () =>
-                                  openInvoicePreviewDialog(context, inv),
-                            ),
-                            if (cancelled)
-                              IconButton(
-                                tooltip: 'Permanently Delete',
-                                icon: const Icon(Icons.delete_forever_rounded,
-                                    color: Colors.redAccent),
-                                onPressed: () async {
-                                  await widget.onDeleteCancelled(inv);
-                                  if (context.mounted) Navigator.pop(context);
-                                },
-                              )
-                            else
-                              IconButton(
-                                tooltip: 'Cancel Bill',
-                                icon: const Icon(Icons.block,
-                                    color: Colors.redAccent),
-                                onPressed: () async {
-                                  await widget.onCancelInvoice(
-                                    inv,
-                                    'Cancelled from ledger',
-                                  );
-                                  if (context.mounted) Navigator.pop(context);
-                                },
-                              ),
-                          ],
-                        ),
-                      );
-                    }),
-                    ...pays.map((pay) => ListTile(
-                          leading: const Icon(Icons.payments_rounded,
-                              color: Color(0xFF059669)),
-                          title: Text(
-                            'Payment — ${fmtINR((pay['amount'] as num?) ?? 0)}',
-                          ),
-                          subtitle: Text(
-                            '${pay['date']} | ${pay['note'] ?? ''} ${pay['allocNote'] ?? ''}'
-                                .trim(),
-                          ),
-                        )),
-                    ...returns.map((cn) => ListTile(
-                          leading: const Icon(Icons.assignment_return,
-                              color: kSkyPrimary),
-                          title: Text(
-                            'Credit Note — ${fmtINR((cn['amount'] as num?) ?? 0)}',
-                          ),
-                          subtitle:
-                              Text('${cn['date']} | ${cn['reason'] ?? ''}'),
-                        )),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    if (ok != true) return;
+    CounterFeedback.warningMedium();
+    final prev = widget.data;
+    final next =
+        widget.data.parties.where((e) => e['id'] != p['id']).toList();
+    await widget.onSave(widget.data.copyWith(parties: next));
+    widget.onUndo('${p['name']}', prev);
   }
 
   Future<void> _partyDialog(BuildContext context, JsonMap? existing) async {
@@ -586,20 +501,19 @@ class _FoldersTabState extends State<FoldersTab> {
         TextEditingController(text: existing?['name']?.toString() ?? '');
     final phoneCtrl =
         TextEditingController(text: existing?['phone']?.toString() ?? '');
+    final cityCtrl =
+        TextEditingController(text: existing?['city']?.toString() ?? '');
     final openCtrl = TextEditingController(
       text: (existing?['openingBalance'] ?? 0).toString(),
     );
     final limitCtrl = TextEditingController(
       text: (existing?['creditLimit'] ?? 0).toString(),
     );
-    final promiseCtrl = TextEditingController(
-      text: existing?['promiseDate']?.toString() ?? '',
-    );
 
     final ok = await showGlassDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text(existing == null ? 'Add Party' : 'Edit Party'),
+        title: Text(existing == null ? 'Add New Party' : 'Edit Party'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -610,53 +524,45 @@ class _FoldersTabState extends State<FoldersTab> {
                 decoration: const InputDecoration(labelText: 'Party Name'),
               ),
               const SizedBox(height: 8),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration:
+                    const InputDecoration(labelText: 'Mobile / WhatsApp No.'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: cityCtrl,
+                decoration:
+                    const InputDecoration(labelText: 'Area / City (Optional)'),
+              ),
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
                     child: TextField(
-                      controller: phoneCtrl,
-                      keyboardType: TextInputType.phone,
-                      enableInteractiveSelection: true,
-                      decoration: const InputDecoration(labelText: 'Phone'),
+                      controller: openCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                        signed: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Opening Bal',
+                        hintText: '- for Advance',
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  IconButton.filledTonal(
-                    tooltip: 'Paste & Clean Digits',
-                    icon: const Icon(Icons.content_paste_go_rounded),
-                    onPressed: () async {
-                      final clip =
-                          await Clipboard.getData(Clipboard.kTextPlain);
-                      final source = (clip?.text?.trim().isNotEmpty ?? false)
-                          ? clip!.text!
-                          : phoneCtrl.text;
-                      phoneCtrl.text = cleanPhoneDigits(source);
-                    },
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: limitCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true),
+                      decoration:
+                          const InputDecoration(labelText: 'Credit Limit'),
+                    ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: openCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Opening Balance'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: limitCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Credit Limit (0 = No Limit)',
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: promiseCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Promise-to-Pay Date (Optional)',
-                ),
               ),
             ],
           ),
@@ -677,14 +583,17 @@ class _FoldersTabState extends State<FoldersTab> {
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final nextParty = <String, dynamic>{
-      'id': existing?['id'] ?? 'p_$nowMs',
+      'id': existing?['id'] ?? 'party_$nowMs',
       'createdAtMs': existing?['createdAtMs'] ?? nowMs,
       'updatedAtMs': nowMs,
       'name': nameCtrl.text.trim(),
-      'phone': cleanPhoneDigits(phoneCtrl.text),
-      'openingBalance': double.tryParse(openCtrl.text.trim()) ?? 0,
-      'creditLimit': double.tryParse(limitCtrl.text.trim()) ?? 0,
-      'promiseDate': promiseCtrl.text.trim(),
+      'phone': cleanPhoneDigits(phoneCtrl.text.trim()),
+      'city': cityCtrl.text.trim(),
+      'openingBalance':
+          _round2(double.tryParse(openCtrl.text.trim()) ?? 0),
+      'creditLimit': _round2(
+        (double.tryParse(limitCtrl.text.trim()) ?? 0).clamp(0.0, 999999999.0),
+      ),
     };
 
     final list = List<JsonMap>.from(widget.data.parties)
@@ -693,6 +602,536 @@ class _FoldersTabState extends State<FoldersTab> {
     CounterFeedback.billSaved();
     await widget.onSave(widget.data.copyWith(parties: list));
   }
+
+  void _openPartyFolderSheet(BuildContext context, JsonMap party) {
+    final partyId = party['id'].toString();
+    final d = widget.data;
+    final bal = d.partyBalance(partyId);
+    final partyBills =
+        d.invoices.where((i) => i['partyId'] == partyId).toList();
+    final partyPays =
+        d.payments.where((p) => p['partyId'] == partyId).toList();
+    final partyCns =
+        d.creditNotes.where((c) => c['partyId'] == partyId).toList();
+
+    showGlassSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SizedBox(
+        height: MediaQuery.of(context).size.height * 0.86,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          party['name'].toString(),
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: kInkDark,
+                          ),
+                        ),
+                        Text(
+                          bal > 0
+                              ? 'Pending Due: ${fmtINR(bal)}'
+                              : (bal < 0
+                                  ? 'Advance / Credit: ${fmtINR(bal.abs())}'
+                                  : 'Settled (₹0)'),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: bal > 0
+                                ? const Color(0xFFB45309)
+                                : const Color(0xFF047857),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Share Statement PDF',
+                    icon: const Icon(Icons.picture_as_pdf_rounded,
+                        color: kSkyDark),
+                    onPressed: () async {
+                      final bytes = await _buildPartyStatementPdf(
+                        data: d,
+                        party: party,
+                      );
+                      final safeName = party['name']
+                          .toString()
+                          .replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_');
+                      await Printing.sharePdf(
+                        bytes: bytes,
+                        filename:
+                            'statement_${safeName}_${DateFormat('yyyyMMdd').format(DateTime.now())}.pdf',
+                      );
+                    },
+                  ),
+                  IconButton(
+                    tooltip: 'WhatsApp',
+                    icon: const Icon(Icons.chat_rounded,
+                        color: Color(0xFF059669)),
+                    onPressed: () => openWhatsAppDirect(
+                      context: context,
+                      phoneRaw: party['phone']?.toString() ?? '',
+                      message: buildStylishWhatsAppReminder(
+                        partyName: party['name'].toString(),
+                        balance: bal,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF059669),
+                      ),
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _showAddPaymentDialog(
+                          context,
+                          d,
+                          widget.onSave,
+                          initialPartyId: partyId,
+                        );
+                      },
+                      icon: const Icon(Icons.payments_rounded, size: 17),
+                      label: const Text('Add Payment'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _showAddCreditNoteDialog(
+                          context,
+                          d,
+                          widget.onSave,
+                          initialPartyId: partyId,
+                        );
+                      },
+                      icon: const Icon(Icons.assignment_return_rounded,
+                          size: 17),
+                      label: const Text('Credit Note'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Expanded(
+                child: DefaultTabController(
+                  length: 3,
+                  child: Column(
+                    children: [
+                      TabBar(
+                        labelColor: kSkyDark,
+                        indicatorColor: kSkyPrimary,
+                        tabs: [
+                          Tab(text: 'Bills (${partyBills.length})'),
+                          Tab(text: 'Payments (${partyPays.length})'),
+                          Tab(text: 'Returns (${partyCns.length})'),
+                        ],
+                      ),
+                      Expanded(
+                        child: TabBarView(
+                          children: [
+                            partyBills.isEmpty
+                                ? const Center(child: Text('No bills yet.'))
+                                : ListView.builder(
+                                    itemCount: partyBills.length,
+                                    itemBuilder: (_, i) {
+                                      final inv = partyBills[i];
+                                      final cancelled =
+                                          BusinessData.isCancelled(inv);
+                                      return ListTile(
+                                        dense: true,
+                                        title: Text(
+                                          '${inv['billNo']} · ${fmtINR((inv['grandTotal'] as num?) ?? 0)}',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            decoration: cancelled
+                                                ? TextDecoration.lineThrough
+                                                : null,
+                                          ),
+                                        ),
+                                        subtitle: Text(
+                                          '${inv['date']}${cancelled ? ' · CANCELLED' : ''}',
+                                        ),
+                                        trailing: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                              icon: const Icon(
+                                                  Icons.preview_rounded,
+                                                  size: 19,
+                                                  color: kSkyDark),
+                                              onPressed: () =>
+                                                  openInvoicePreviewDialog(
+                                                context,
+                                                inv,
+                                              ),
+                                            ),
+                                            if (!cancelled &&
+                                                widget.onEditInvoice != null)
+                                              IconButton(
+                                                icon: const Icon(
+                                                    Icons.edit_outlined,
+                                                    size: 19,
+                                                    color: kSkyPrimary),
+                                                onPressed: () {
+                                                  Navigator.pop(context);
+                                                  widget.onEditInvoice!(inv);
+                                                },
+                                              ),
+                                            if (cancelled &&
+                                                widget.onReopenInvoice != null)
+                                              IconButton(
+                                                icon: const Icon(
+                                                    Icons.restore_rounded,
+                                                    size: 19,
+                                                    color: Color(0xFF047857)),
+                                                onPressed: () {
+                                                  Navigator.pop(context);
+                                                  widget.onReopenInvoice!(inv);
+                                                },
+                                              ),
+                                            if (cancelled)
+                                              IconButton(
+                                                icon: const Icon(
+                                                    Icons.delete_forever,
+                                                    size: 19,
+                                                    color: Colors.redAccent),
+                                                onPressed: () {
+                                                  Navigator.pop(context);
+                                                  widget
+                                                      .onDeleteCancelled(inv);
+                                                },
+                                              )
+                                            else
+                                              IconButton(
+                                                icon: const Icon(
+                                                    Icons.block_rounded,
+                                                    size: 19,
+                                                    color: Colors.redAccent),
+                                                onPressed: () {
+                                                  Navigator.pop(context);
+                                                  widget.onCancelInvoice(
+                                                    inv,
+                                                    'Cancelled from folder',
+                                                  );
+                                                },
+                                              ),
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                  ),
+                            partyPays.isEmpty
+                                ? const Center(child: Text('No payments yet.'))
+                                : ListView.builder(
+                                    itemCount: partyPays.length,
+                                    itemBuilder: (_, i) {
+                                      final p = partyPays[i];
+                                      return ListTile(
+                                        dense: true,
+                                        title: Text(
+                                          '${fmtINR((p['amount'] as num?) ?? 0)} (${p['mode'] ?? 'Cash'})',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF047857),
+                                          ),
+                                        ),
+                                        subtitle: Text(
+                                          '${p['date']}${(p['note']?.toString().isNotEmpty ?? false) ? ' · ${p['note']}' : ''}',
+                                        ),
+                                      );
+                                    },
+                                  ),
+                            partyCns.isEmpty
+                                ? const Center(
+                                    child: Text('No credit notes yet.'))
+                                : ListView.builder(
+                                    itemCount: partyCns.length,
+                                    itemBuilder: (_, i) {
+                                      final c = partyCns[i];
+                                      return ListTile(
+                                        dense: true,
+                                        title: Text(
+                                          fmtINR((c['amount'] as num?) ?? 0),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            color: kSkyDark,
+                                          ),
+                                        ),
+                                        subtitle: Text(
+                                          '${c['date']} · ${c['reason'] ?? ''}',
+                                        ),
+                                      );
+                                    },
+                                  ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _showAddPaymentDialog(
+  BuildContext context,
+  BusinessData data,
+  Future<void> Function(BusinessData) onSave, {
+  String? initialPartyId,
+}) async {
+  if (data.parties.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Add a party first in Folders tab.')),
+    );
+    return;
+  }
+  String partyId = initialPartyId ?? data.parties.first['id'].toString();
+  String mode = 'Cash';
+  DateTime selectedDate = todayDateOnly();
+  final amtCtrl = TextEditingController();
+  final noteCtrl = TextEditingController();
+
+  final ok = await showGlassDialog<bool>(
+    context: context,
+    builder: (_) => StatefulBuilder(
+      builder: (ctx, setLocal) => AlertDialog(
+        title: const Text('Receive Payment'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DropdownButtonFormField<String>(
+                value: data.parties.any((p) => p['id'].toString() == partyId)
+                    ? partyId
+                    : data.parties.first['id'].toString(),
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Party'),
+                items: data.parties
+                    .map((p) => DropdownMenuItem(
+                          value: p['id'].toString(),
+                          child: Text(
+                            p['name'].toString(),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ))
+                    .toList(),
+                onChanged: (v) => setLocal(() => partyId = v ?? partyId),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: amtCtrl,
+                autofocus: true,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Amount (₹)'),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: mode,
+                decoration: const InputDecoration(labelText: 'Payment Mode'),
+                items: const ['Cash', 'UPI', 'Bank Transfer', 'Cheque']
+                    .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                    .toList(),
+                onChanged: (v) => setLocal(() => mode = v ?? 'Cash'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.calendar_today, size: 15),
+                label: Text(
+                  'Date: ${DateFormat('dd-MM-yyyy').format(selectedDate)}',
+                ),
+                onPressed: () async {
+                  final today = todayDateOnly();
+                  final picked = await showDatePicker(
+                    context: ctx,
+                    initialDate:
+                        selectedDate.isAfter(today) ? today : selectedDate,
+                    firstDate: DateTime(2024, 1, 1),
+                    lastDate: today,
+                  );
+                  if (picked != null && !isFutureDate(picked)) {
+                    setLocal(() => selectedDate = picked);
+                  }
+                },
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: noteCtrl,
+                decoration:
+                    const InputDecoration(labelText: 'Note / UTR (Optional)'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save Payment'),
+          ),
+        ],
+      ),
+    ),
+  );
+  final amount = _round2(double.tryParse(amtCtrl.text.trim()) ?? 0);
+  if (ok != true || amount <= 0) return;
+
+  final party = data.parties.firstWhere(
+    (p) => p['id'].toString() == partyId,
+    orElse: () => const {'name': 'Party'},
+  );
+  final nowMs = DateTime.now().millisecondsSinceEpoch;
+  final entry = <String, dynamic>{
+    'id': 'pay_$nowMs',
+    'createdAtMs': nowMs,
+    'updatedAtMs': nowMs,
+    'partyId': partyId,
+    'partyName': party['name'].toString(),
+    'amount': amount,
+    'mode': mode,
+    'date': DateFormat('yyyy-MM-dd').format(selectedDate),
+    'note': noteCtrl.text.trim(),
+  };
+
+  CounterFeedback.billSaved();
+  await onSave(data.copyWith(payments: [entry, ...data.payments]));
+}
+
+Future<void> _showAddCreditNoteDialog(
+  BuildContext context,
+  BusinessData data,
+  Future<void> Function(BusinessData) onSave, {
+  String? initialPartyId,
+}) async {
+  if (data.parties.isEmpty) return;
+  String partyId = initialPartyId ?? data.parties.first['id'].toString();
+  DateTime selectedDate = todayDateOnly();
+  final amtCtrl = TextEditingController();
+  final reasonCtrl = TextEditingController(text: 'Goods Return / Rate Diff');
+
+  final ok = await showGlassDialog<bool>(
+    context: context,
+    builder: (_) => StatefulBuilder(
+      builder: (ctx, setLocal) => AlertDialog(
+        title: const Text('Add Credit Note / Return'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DropdownButtonFormField<String>(
+                value: data.parties.any((p) => p['id'].toString() == partyId)
+                    ? partyId
+                    : data.parties.first['id'].toString(),
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Party'),
+                items: data.parties
+                    .map((p) => DropdownMenuItem(
+                          value: p['id'].toString(),
+                          child: Text(
+                            p['name'].toString(),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ))
+                    .toList(),
+                onChanged: (v) => setLocal(() => partyId = v ?? partyId),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: amtCtrl,
+                autofocus: true,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Credit Amount (₹)'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(labelText: 'Reason'),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.calendar_today, size: 15),
+                label: Text(
+                  'Date: ${DateFormat('dd-MM-yyyy').format(selectedDate)}',
+                ),
+                onPressed: () async {
+                  final today = todayDateOnly();
+                  final picked = await showDatePicker(
+                    context: ctx,
+                    initialDate:
+                        selectedDate.isAfter(today) ? today : selectedDate,
+                    firstDate: DateTime(2024, 1, 1),
+                    lastDate: today,
+                  );
+                  if (picked != null && !isFutureDate(picked)) {
+                    setLocal(() => selectedDate = picked);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save Credit Note'),
+          ),
+        ],
+      ),
+    ),
+  );
+  final amount = _round2(double.tryParse(amtCtrl.text.trim()) ?? 0);
+  if (ok != true || amount <= 0) return;
+
+  final party = data.parties.firstWhere(
+    (p) => p['id'].toString() == partyId,
+    orElse: () => const {'name': 'Party'},
+  );
+  final nowMs = DateTime.now().millisecondsSinceEpoch;
+  final entry = <String, dynamic>{
+    'id': 'cn_$nowMs',
+    'createdAtMs': nowMs,
+    'updatedAtMs': nowMs,
+    'partyId': partyId,
+    'partyName': party['name'].toString(),
+    'amount': amount,
+    'reason': reasonCtrl.text.trim(),
+    'date': DateFormat('yyyy-MM-dd').format(selectedDate),
+  };
+
+  CounterFeedback.billSaved();
+  await onSave(data.copyWith(creditNotes: [entry, ...data.creditNotes]));
 }
 
 class PaymentsTab extends StatefulWidget {
@@ -711,483 +1150,442 @@ class PaymentsTab extends StatefulWidget {
 
 class _PaymentsTabState extends State<PaymentsTab> {
   String _query = '';
-  bool _pendingOnly = true;
-  bool _sortByRecent = true;
+  String _view = 'Due';
 
   @override
   Widget build(BuildContext context) {
-    final buckets = widget.data.agingBuckets();
+    final d = widget.data;
+    final buckets = d.agingBuckets();
     final q = _query.trim().toLowerCase();
-    final rows = widget.data.parties
-        .map((p) {
-          final id = p['id'].toString();
-          return (
-            party: p,
-            balance: widget.data.partyBalance(id),
-            activityMs: widget.data.partyLastActivityMs(id),
-          );
-        })
-        .where((r) {
-          final name = r.party['name']?.toString().toLowerCase() ?? '';
-          if (q.isNotEmpty && !name.contains(q)) return false;
-          if (_pendingOnly && r.balance <= 0) return false;
-          return true;
-        })
-        .toList()
-      ..sort((a, b) => _sortByRecent
-          ? b.activityMs.compareTo(a.activityMs)
-          : b.balance.compareTo(a.balance));
 
-    final totalPending =
-        rows.fold<double>(0, (s, r) => s + (r.balance > 0 ? r.balance : 0));
+    final dueParties = d.parties.where((p) {
+      final bal = d.partyBalance(p['id'].toString());
+      if (_view == 'Due' && bal <= 0) return false;
+      if (_view == 'Advance' && bal >= 0) return false;
+      if (q.isEmpty) return true;
+      return (p['name']?.toString().toLowerCase() ?? '').contains(q) ||
+          (p['phone']?.toString().toLowerCase() ?? '').contains(q);
+    }).toList()
+      ..sort((a, b) => d
+          .partyBalance(b['id'].toString())
+          .compareTo(d.partyBalance(a['id'].toString())));
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Chip(
-                  backgroundColor: kSkyTint,
-                  label: Text(
-                    '0-21d: ${fmtINR(buckets['0-21'] ?? 0)}',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Chip(
-                  backgroundColor: const Color(0xFFFFFBEB),
-                  label: Text(
-                    '22-45d: ${fmtINR(buckets['22-45'] ?? 0)}',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Chip(
-                  backgroundColor: const Color(0xFFFEF2F2),
-                  label: Text(
-                    '45+d: ${fmtINR(buckets['45+'] ?? 0)}',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-          child: TextField(
-            decoration: const InputDecoration(
-              labelText: 'Search Party to Check Balance or Collect',
-              prefixIcon: Icon(Icons.search),
-              isDense: true,
-            ),
-            onChanged: (v) => setState(() => _query = v),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Pending: ${fmtINR(totalPending)}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: kSkyDark,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              FilterChip(
-                visualDensity: VisualDensity.compact,
-                selectedColor: kSkyTint,
-                checkmarkColor: kSkyDark,
-                label: Text(_sortByRecent ? 'Recent Top' : 'Due Top',
-                    style: const TextStyle(fontSize: 11.5)),
-                selected: _sortByRecent,
-                onSelected: (v) => setState(() => _sortByRecent = v),
-              ),
-              const SizedBox(width: 6),
-              FilterChip(
-                visualDensity: VisualDensity.compact,
-                selectedColor: kSkyTint,
-                checkmarkColor: kSkyDark,
-                label: const Text('Pending Only',
-                    style: TextStyle(fontSize: 11.5)),
-                selected: _pendingOnly,
-                onSelected: (v) => setState(() => _pendingOnly = v),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: ListView(
-            addAutomaticKeepAlives: false,
-            physics: const BouncingScrollPhysics(
-              parent: AlwaysScrollableScrollPhysics(),
-            ),
-            cacheExtent: 900,
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 125),
-            children: [
-              if (rows.isEmpty)
-                const GlassEmptyState(
-                  icon: Icons.verified_rounded,
-                  title: 'All Clear!',
-                  subtitle: 'No pending party balances match your filter.',
-                )
-              else
-                ...rows.map((r) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3.5),
-                      child: GlassCard(
-                        radius: 18,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 4),
-                        child: ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  r.party['name'].toString(),
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700),
-                                ),
-                              ),
-                              if (r.balance <= 0) StatusBadge.settled(),
-                            ],
-                          ),
-                          subtitle: Text(
-                            'Balance: ${fmtINR(r.balance)}',
-                            style: const TextStyle(
-                              fontFeatures: [FontFeature.tabularFigures()],
+    final filteredPayments = d.payments.where((p) {
+      if (q.isEmpty) return true;
+      return (p['partyName']?.toString().toLowerCase() ?? '').contains(q) ||
+          (p['mode']?.toString().toLowerCase() ?? '').contains(q) ||
+          (p['note']?.toString().toLowerCase() ?? '').contains(q);
+    }).toList();
+
+    final filteredCredits = d.creditNotes.where((c) {
+      if (q.isEmpty) return true;
+      return (c['partyName']?.toString().toLowerCase() ?? '').contains(q) ||
+          (c['reason']?.toString().toLowerCase() ?? '').contains(q);
+    }).toList();
+
+    final isPartyList = _view == 'Due' || _view == 'Advance';
+    final itemCount = isPartyList
+        ? dueParties.length
+        : (_view == 'History'
+            ? filteredPayments.length
+            : filteredCredits.length);
+
+    return CustomScrollView(
+      cacheExtent: 900,
+      physics: const BouncingScrollPhysics(
+        parent: AlwaysScrollableScrollPhysics(),
+      ),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                GlassCard(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Receivables Aging',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: kInkDark,
                             ),
                           ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: 'WhatsApp Reminder',
-                                icon: const Icon(Icons.chat_rounded,
-                                    color: Color(0xFF059669)),
-                                onPressed: () {
-                                  CounterFeedback.tapLight();
-                                  openWhatsAppDirect(
-                                    context: context,
-                                    phoneRaw:
-                                        r.party['phone']?.toString() ?? '',
-                                    message: buildStylishWhatsAppReminder(
-                                      partyName: r.party['name'].toString(),
-                                      balance: r.balance,
-                                    ),
-                                  );
-                                },
-                              ),
-                              FilledButton.tonal(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: kSkyTint,
-                                  foregroundColor: kSkyDark,
-                                ),
-                                onPressed: () =>
-                                    _collectDialog(context, r.party),
-                                child: const Text('Collect'),
-                              ),
-                            ],
+                          TextButton.icon(
+                            onPressed: () => _editTargetsDialog(context, d),
+                            icon: const Icon(Icons.flag_rounded, size: 16),
+                            label: const Text('Targets',
+                                style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          _agingChip('0–21d', buckets['0-21'] ?? 0, kSkyDark),
+                          const SizedBox(width: 6),
+                          _agingChip('22–45d', buckets['22-45'] ?? 0,
+                              const Color(0xFFB45309)),
+                          const SizedBox(width: 6),
+                          _agingChip(
+                              '45+d', buckets['45+'] ?? 0, Colors.redAccent),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF059669),
+                        ),
+                        onPressed: () =>
+                            _showAddPaymentDialog(context, d, widget.onSave),
+                        icon: const Icon(Icons.add_card_rounded, size: 18),
+                        label: const Text('Add Payment'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            _showAddCreditNoteDialog(context, d, widget.onSave),
+                        icon: const Icon(Icons.assignment_return_rounded,
+                            size: 18),
+                        label: const Text('Credit Note'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  decoration: const InputDecoration(
+                    labelText: 'Search Party, Mode or Note',
+                    prefixIcon: Icon(Icons.search),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final v in const [
+                        ('Due', 'Pending Due'),
+                        ('Advance', 'Advance / Credit'),
+                        ('History', 'Payment History'),
+                        ('Credits', 'Credit Notes'),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            selectedColor: kSkyTint,
+                            label: Text(v.$2,
+                                style: const TextStyle(fontSize: 12)),
+                            selected: _view == v.$1,
+                            onSelected: (_) => setState(() => _view = v.$1),
                           ),
                         ),
-                      ),
-                    )),
-              if (widget.data.payments.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                const Text(
-                  'Payment History (Newest First · Edit / Undo)',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 4),
-                ...widget.data.payments.take(30).map((pay) {
-                  final partyName = widget.data.parties
-                      .firstWhere((e) => e['id'] == pay['partyId'],
-                          orElse: () => const {'name': 'Party'})['name']
-                      .toString();
+              ],
+            ),
+          ),
+        ),
+        if (itemCount == 0)
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: GlassEmptyState(
+              icon: Icons.payments_rounded,
+              title: 'No Records Found',
+              subtitle: 'Payments and pending balances will appear here.',
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 125),
+            sliver: SliverList.builder(
+              itemCount: itemCount,
+              itemBuilder: (_, i) {
+                if (isPartyList) {
+                  final p = dueParties[i];
+                  final id = p['id'].toString();
+                  final bal = d.partyBalance(id);
+                  final isAdvance = bal < 0;
                   return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3.5),
+                    padding: const EdgeInsets.symmetric(vertical: 4),
                     child: GlassCard(
                       radius: 18,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 4),
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          '$partyName — ${fmtINR((pay['amount'] as num?) ?? 0)}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        subtitle: Text(
-                          '${pay['date']} | ${pay['note'] ?? ''} ${pay['allocNote'] ?? ''}'
-                              .trim(),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'Edit Payment',
-                              icon: const Icon(Icons.edit_outlined,
-                                  color: kSkyDark),
-                              onPressed: () => _editPaymentDialog(context, pay),
-                            ),
-                            IconButton(
-                              tooltip: 'Undo Payment',
-                              icon: const Icon(Icons.undo, color: kSkyPrimary),
-                              onPressed: () async {
-                                final confirm = await showGlassDialog<bool>(
-                                  context: context,
-                                  builder: (_) => AlertDialog(
-                                    title: const Text('Undo Payment?'),
-                                    content: Text(
-                                      'Remove payment of ${fmtINR((pay['amount'] as num?) ?? 0)} for $partyName?',
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(context, false),
-                                        child: const Text('Cancel'),
-                                      ),
-                                      FilledButton(
-                                        onPressed: () =>
-                                            Navigator.pop(context, true),
-                                        child: const Text('Remove'),
-                                      ),
+                      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  p['name'].toString(),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: kInkDark,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  isAdvance
+                                      ? 'Advance / Credit: ${fmtINR(bal.abs())}'
+                                      : 'Pending Due: ${fmtINR(bal)}',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: isAdvance
+                                        ? const Color(0xFF047857)
+                                        : const Color(0xFFB45309),
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
                                     ],
                                   ),
-                                );
-                                if (confirm != true) return;
-                                CounterFeedback.warningMedium();
-                                final next = widget.data.payments
-                                    .where((e) => e['id'] != pay['id'])
-                                    .toList();
-                                await widget.onSave(
-                                  widget.data.copyWith(payments: next),
-                                );
-                              },
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                          IconButton(
+                            tooltip: 'Receive Payment',
+                            icon: const Icon(Icons.add_circle_rounded,
+                                color: Color(0xFF059669)),
+                            onPressed: () => _showAddPaymentDialog(
+                              context,
+                              d,
+                              widget.onSave,
+                              initialPartyId: id,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'WhatsApp Reminder',
+                            icon: const Icon(Icons.chat_rounded,
+                                color: kSkyDark),
+                            onPressed: () => openWhatsAppDirect(
+                              context: context,
+                              phoneRaw: p['phone']?.toString() ?? '',
+                              message: buildStylishWhatsAppReminder(
+                                partyName: p['name'].toString(),
+                                balance: bal,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   );
-                }),
-              ],
-            ],
+                }
+
+                if (_view == 'History') {
+                  final pay = filteredPayments[i];
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: GlassCard(
+                      radius: 16,
+                      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${pay['partyName']} · ${fmtINR((pay['amount'] as num?) ?? 0)}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF047857),
+                                  ),
+                                ),
+                                Text(
+                                  '${pay['date']} · ${pay['mode'] ?? 'Cash'}${(pay['note']?.toString().isNotEmpty ?? false) ? ' · ${pay['note']}' : ''}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: kInkMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline,
+                                size: 20, color: Colors.redAccent),
+                            onPressed: () async {
+                              final ok = await showGlassDialog<bool>(
+                                context: context,
+                                builder: (_) => AlertDialog(
+                                  title: const Text('Delete Payment Entry?'),
+                                  content: Text(
+                                    'Remove ${fmtINR((pay['amount'] as num?) ?? 0)} payment for ${pay['partyName']}?',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(context, false),
+                                      child: const Text('Cancel'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () =>
+                                          Navigator.pop(context, true),
+                                      child: const Text('Delete'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (ok != true) return;
+                              final next = d.payments
+                                  .where((e) => e['id'] != pay['id'])
+                                  .toList();
+                              await widget.onSave(d.copyWith(payments: next));
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }
+
+                final cn = filteredCredits[i];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: GlassCard(
+                    radius: 16,
+                    padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${cn['partyName']} · ${fmtINR((cn['amount'] as num?) ?? 0)}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: kSkyDark,
+                                ),
+                              ),
+                              Text(
+                                '${cn['date']} · ${cn['reason'] ?? ''}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: kInkMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline,
+                              size: 20, color: Colors.redAccent),
+                          onPressed: () async {
+                            final next = d.creditNotes
+                                .where((e) => e['id'] != cn['id'])
+                                .toList();
+                            await widget.onSave(d.copyWith(creditNotes: next));
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
-        ),
       ],
     );
   }
 
-  Future<void> _editPaymentDialog(BuildContext context, JsonMap pay) async {
-    final amtCtrl =
-        TextEditingController(text: (pay['amount'] ?? 0).toString());
-    final noteCtrl = TextEditingController(text: pay['note']?.toString() ?? '');
-    DateTime selectedDate =
-        parseStrictIsoDate(pay['date']?.toString() ?? '') ?? todayDateOnly();
-
-    final ok = await showGlassDialog<bool>(
-      context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Edit Payment'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: amtCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Amount'),
+  Widget _agingChip(String label, double val, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.85),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: kSkyBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label,
+                style: const TextStyle(fontSize: 10.5, color: kInkMuted)),
+            const SizedBox(height: 2),
+            Text(
+              fmtINR(val),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: noteCtrl,
-                decoration: const InputDecoration(labelText: 'Mode / Note'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.calendar_today, size: 15),
-                label: Text(
-                  'Date: ${DateFormat('dd-MM-yyyy').format(selectedDate)}',
-                ),
-                onPressed: () async {
-                  final today = todayDateOnly();
-                  final picked = await showDatePicker(
-                    context: ctx,
-                    initialDate: selectedDate.isAfter(today)
-                        ? today
-                        : selectedDate,
-                    firstDate: DateTime(2024, 1, 1),
-                    lastDate: today,
-                  );
-                  if (picked != null && !isFutureDate(picked)) {
-                    setLocal(() => selectedDate = picked);
-                  }
-                },
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Update'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
       ),
     );
-    final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
-    if (ok != true || amt <= 0) return;
-
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final updatedPay = {
-      ...pay,
-      'amount': amt,
-      'note': noteCtrl.text.trim(),
-      'date': DateFormat('yyyy-MM-dd').format(selectedDate),
-      'updatedAtMs': nowMs,
-    };
-    final list = List<JsonMap>.from(widget.data.payments)
-      ..removeWhere((e) => e['id'] == pay['id'])
-      ..insert(0, updatedPay);
-    CounterFeedback.billSaved();
-    await widget.onSave(widget.data.copyWith(payments: list));
   }
 
-  Future<void> _collectDialog(BuildContext context, JsonMap party) async {
-    final pId = party['id'].toString();
-    final partyBills = widget.data.invoices
-        .where((i) => !BusinessData.isCancelled(i) && i['partyId'] == pId)
-        .toList();
-    String allocBill =
-        partyBills.isEmpty ? 'General' : partyBills.first['billNo'].toString();
-    DateTime selectedDate = todayDateOnly();
+  Future<void> _editTargetsDialog(BuildContext context, BusinessData d) async {
+    final mKey = d.currentMonthKey;
+    final salesCtrl = TextEditingController(
+      text: d.salesTargetForMonth(mKey).toStringAsFixed(0),
+    );
+    final colCtrl = TextEditingController(
+      text: d.collectionTargetForMonth(mKey).toStringAsFixed(0),
+    );
 
-    final amtCtrl = TextEditingController();
-    final noteCtrl = TextEditingController(text: 'Cash / UPI');
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text('Collect — ${party['name']}'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  controller: amtCtrl,
-                  autofocus: true,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(labelText: 'Amount'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: noteCtrl,
-                  decoration: const InputDecoration(labelText: 'Mode / Note'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.calendar_today, size: 15),
-                  label: Text(
-                    'Date: ${DateFormat('dd-MM-yyyy').format(selectedDate)}',
-                  ),
-                  onPressed: () async {
-                    final today = todayDateOnly();
-                    final picked = await showDatePicker(
-                      context: ctx,
-                      initialDate: selectedDate.isAfter(today)
-                          ? today
-                          : selectedDate,
-                      firstDate: DateTime(2024, 1, 1),
-                      lastDate: today,
-                    );
-                    if (picked != null && !isFutureDate(picked)) {
-                      setLocal(() => selectedDate = picked);
-                    }
-                  },
-                ),
-                if (partyBills.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    value: allocBill,
-                    decoration: const InputDecoration(
-                      labelText: 'Allocate Against Bill',
-                    ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: 'General',
-                        child: Text('General Account'),
-                      ),
-                      ...partyBills.map((b) => DropdownMenuItem(
-                            value: b['billNo'].toString(),
-                            child: Text('${b['billNo']} (${b['date']})'),
-                          )),
-                    ],
-                    onChanged: (v) =>
-                        setLocal(() => allocBill = v ?? 'General'),
-                  ),
-                ],
-              ],
+      builder: (_) => AlertDialog(
+        title: Text('Monthly Targets ($mKey)'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: salesCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Sales Target (₹)'),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Save'),
+            const SizedBox(height: 8),
+            TextField(
+              controller: colCtrl,
+              keyboardType: TextInputType.number,
+              decoration:
+                  const InputDecoration(labelText: 'Collection Target (₹)'),
             ),
           ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save'),
+          ),
+        ],
       ),
     );
-    final amt = double.tryParse(amtCtrl.text.trim()) ?? 0;
-    if (ok != true || amt <= 0) return;
-
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final nextPay = <String, dynamic>{
-      'id': 'pay_$nowMs',
-      'createdAtMs': nowMs,
-      'updatedAtMs': nowMs,
-      'partyId': pId,
-      'date': DateFormat('yyyy-MM-dd').format(selectedDate),
-      'amount': amt,
-      'note': noteCtrl.text.trim(),
-      'allocNote': allocBill == 'General' ? '' : '(For $allocBill)',
+    if (ok != true) return;
+    final nextTargets = Map<String, JsonMap>.from(d.monthlyTargets);
+    nextTargets[mKey] = {
+      'salesTarget': double.tryParse(salesCtrl.text.trim()) ?? 500000,
+      'collectionTarget': double.tryParse(colCtrl.text.trim()) ?? 450000,
     };
-    final updatedParty = {...party, 'updatedAtMs': nowMs};
-    final nextParties = List<JsonMap>.from(widget.data.parties)
-      ..removeWhere((e) => e['id'].toString() == pId)
-      ..insert(0, updatedParty);
-
-    CounterFeedback.billSaved();
-    await widget.onSave(
-      widget.data.copyWith(
-        parties: nextParties,
-        payments: [nextPay, ...widget.data.payments],
-      ),
-    );
+    await widget.onSave(d.copyWith(monthlyTargets: nextTargets));
   }
 }
