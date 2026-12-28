@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -41,7 +42,7 @@ Future<void> _commitBatchedWrites(
     for (final op in ops.sublist(i, math.min(i + chunkSize, ops.length))) {
       op(batch);
     }
-    await batch.commit();
+    await batch.commit().timeout(const Duration(seconds: 6));
   }
 }
 
@@ -577,14 +578,18 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
-  bool _saving = false;
+  int _inFlightSaves = 0;
   bool _pinUnlocked = false;
   bool _migrating = false;
+  int _localPendingSync = 0;
   String? _lastNotifiedDay;
+  Future<void> _saveQueue = Future<void>.value();
   final String _deviceId =
       'dev_${DateTime.now().millisecondsSinceEpoch % 100000}';
   final _db = FirebaseFirestore.instance;
   late final DocumentReference<JsonMap> _docRef = _db.doc(kDocPath);
+
+  bool get _saving => _inFlightSaves > 0;
 
   BusinessData _withLog(BusinessData d, String action) {
     final nowIso = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
@@ -644,6 +649,9 @@ class _HomeShellState extends State<HomeShell> {
             'muteSound': legacyData.muteSound,
             'appPin': legacyData.appPin,
             'lastBackupDate': legacyData.lastBackupDate,
+            'lastSyncTime':
+                DateFormat('dd MMM, hh:mm a').format(DateTime.now()),
+            'pendingSyncCount': 0,
             'subcollectionsMigrated': true,
           },
           'stock': FieldValue.delete(),
@@ -657,30 +665,64 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
-  Future<void> _save(
+  Future<bool> _save(
+    BusinessData next, {
+    BusinessData? previousData,
+    bool wipeAll = false,
+  }) {
+    final completer = Completer<bool>();
+    _saveQueue = _saveQueue.then((_) async {
+      final ok = await _executeSave(
+        next,
+        previousData: previousData,
+        wipeAll: wipeAll,
+      );
+      if (!completer.isCompleted) completer.complete(ok);
+    }).catchError((_) {
+      if (!completer.isCompleted) completer.complete(false);
+    });
+    return completer.future;
+  }
+
+  Future<bool> _executeSave(
     BusinessData next, {
     BusinessData? previousData,
     bool wipeAll = false,
   }) async {
-    if (_saving) return;
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null && !SessionState.papaDirectSession) return;
-    setState(() => _saving = true);
+    if (user == null && !SessionState.papaDirectSession) return false;
+    if (mounted) {
+      setState(() => _inFlightSaves++);
+    } else {
+      _inFlightSaves++;
+    }
     try {
       final owner =
           next.ownerUid.isEmpty ? (user?.uid ?? kPapaUid) : next.ownerUid;
       final devId =
           next.activeDeviceId.isEmpty ? _deviceId : next.activeDeviceId;
-      final normalized = next.copyWith(ownerUid: owner, activeDeviceId: devId);
+      final syncStamp = DateFormat('dd MMM, hh:mm a').format(DateTime.now());
+      final normalized = next.copyWith(
+        ownerUid: owner,
+        activeDeviceId: devId,
+        lastSyncTime: syncStamp,
+        pendingSyncCount: 0,
+      );
 
       final ops = <void Function(WriteBatch)>[];
 
       if (wipeAll) {
-        final stockSnap = await _docRef.collection(kStockCol).get();
+        final stockSnap = await _docRef
+            .collection(kStockCol)
+            .get()
+            .timeout(const Duration(seconds: 6));
         for (final doc in stockSnap.docs) {
           ops.add((b) => b.delete(doc.reference));
         }
-        final invSnap = await _docRef.collection(kInvoicesCol).get();
+        final invSnap = await _docRef
+            .collection(kInvoicesCol)
+            .get()
+            .timeout(const Duration(seconds: 6));
         for (final doc in invSnap.docs) {
           ops.add((b) => b.delete(doc.reference));
         }
@@ -732,18 +774,36 @@ class _HomeShellState extends State<HomeShell> {
       await _docRef.set({
         ...normalized.toDocMetaMap(keepLegacyArrays: false),
         'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-    } catch (_) {
+      }, SetOptions(merge: true)).timeout(const Duration(seconds: 6));
+      _localPendingSync = 0;
+      return true;
+    } on TimeoutException {
+      _localPendingSync++;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content:
-                Text('Saved offline. Will sync automatically when online.'),
+          SnackBar(
+            content: Text(
+              'Saved offline ($_localPendingSync pending). Auto-syncs when online.',
+            ),
           ),
         );
       }
+      return true;
+    } catch (_) {
+      _localPendingSync++;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Saved offline ($_localPendingSync pending). Will sync when online.',
+            ),
+          ),
+        );
+      }
+      return false;
     } finally {
-      if (mounted) setState(() => _saving = false);
+      _inFlightSaves = math.max(0, _inFlightSaves - 1);
+      if (mounted) setState(() {});
     }
   }
 
@@ -752,7 +812,7 @@ class _HomeShellState extends State<HomeShell> {
     final ctrl = TextEditingController();
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Enter App PIN'),
         content: TextField(
           controller: ctrl,
@@ -763,17 +823,19 @@ class _HomeShellState extends State<HomeShell> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Verify'),
           ),
         ],
       ),
     );
-    if (ok == true && ctrl.text.trim() == d.appPin) return true;
+    final entered = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok == true && entered == d.appPin) return true;
     if (ok == true && context.mounted) {
       CounterFeedback.warningMedium();
       ScaffoldMessenger.of(context).showSnackBar(
@@ -805,6 +867,104 @@ class _HomeShellState extends State<HomeShell> {
     return map.values.toList();
   }
 
+  List<JsonMap> _deductStockForInvoice(
+    List<JsonMap> currentStock,
+    JsonMap inv,
+  ) {
+    final items = ((inv['items'] as List?) ?? const [])
+        .map((e) => JsonMap.from(e as Map))
+        .toList();
+    final map = {
+      for (final s in currentStock) s['id'].toString(): JsonMap.from(s)
+    };
+    for (final it in items) {
+      if (it['manual'] == true) continue;
+      final id = it['itemId']?.toString() ?? '';
+      final qty = (it['qty'] as num?)?.toInt() ?? 0;
+      if (id.isNotEmpty && map.containsKey(id)) {
+        final cur = (map[id]!['qty'] as num?)?.toInt() ?? 0;
+        map[id]!['qty'] = (cur - qty).clamp(0, 999999);
+      }
+    }
+    return map.values.toList();
+  }
+
+  Future<void> _reopenCancelledInvoice(
+    BuildContext context,
+    BusinessData d,
+    JsonMap inv,
+  ) async {
+    if (!BusinessData.isCancelled(inv)) return;
+    final okPin = await _verifyPinIfSet(context, d);
+    if (!okPin || !context.mounted) return;
+
+    final reasonCtrl = TextEditingController(text: 'Cancelled by mistake');
+    final confirm = await showGlassDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text('Re-open ${inv['billNo']}?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'This will reactivate ${inv['billNo']} (${inv['partyName']}), add it back to ledger, and re-deduct item stock.',
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: reasonCtrl,
+              decoration: const InputDecoration(labelText: 'Re-open Reason'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF059669),
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Re-open Bill'),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirm != true) return;
+
+    final nextStock = _deductStockForInvoice(d.stock, inv);
+    final nowIso = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final nextInvoices = d.invoices.map((e) {
+      if (e['id'] != inv['id']) return e;
+      return {
+        ...e,
+        'status': 'active',
+        'reopenedAt': nowIso,
+        'reopenedReason': reason,
+        'updatedAtMs': nowMs,
+      };
+    }).toList();
+
+    await _save(
+      _withLog(
+        d.copyWith(stock: nextStock, invoices: nextInvoices),
+        'Re-opened ${inv['billNo']}${reason.isNotEmpty ? ' ($reason)' : ''}',
+      ),
+      previousData: d,
+    );
+    CounterFeedback.billSaved();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${inv['billNo']} is active again.')),
+      );
+    }
+  }
+
   Future<void> _permanentDeleteCancelled(
     BuildContext context,
     BusinessData d,
@@ -816,19 +976,19 @@ class _HomeShellState extends State<HomeShell> {
     CounterFeedback.warningMedium();
     final confirm = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Permanently Delete Bill?'),
         content: Text(
           'Are you sure you want to permanently delete cancelled bill ${inv['billNo']} (${inv['partyName']})?\n\nThis action cannot be undone.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Delete Forever'),
           ),
         ],
@@ -854,14 +1014,14 @@ class _HomeShellState extends State<HomeShell> {
     final passCtrl = TextEditingController();
     final step1 = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Reset Entire App'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Warning: This will permanently wipe all bills, stock, parties, payments, credit notes, drafts, and history.\n\nEnter your account password to continue:',
+              'Warning: This will permanently wipe all bills, stock, parties, payments, credit notes, purchase logs, drafts, and history.\n\nEnter your account password to continue:',
             ),
             const SizedBox(height: 12),
             TextField(
@@ -876,17 +1036,19 @@ class _HomeShellState extends State<HomeShell> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Verify Password'),
           ),
         ],
       ),
     );
+    final enteredPass = passCtrl.text;
+    passCtrl.dispose();
     if (step1 != true || !context.mounted) return;
 
     final user = FirebaseAuth.instance.currentUser;
@@ -895,12 +1057,12 @@ class _HomeShellState extends State<HomeShell> {
       try {
         final cred = EmailAuthProvider.credential(
           email: user.email!,
-          password: passCtrl.text,
+          password: enteredPass,
         );
         await user.reauthenticateWithCredential(cred);
         verified = true;
       } catch (_) {}
-    } else if (passCtrl.text == kPapaPass) {
+    } else if (enteredPass == kPapaPass) {
       verified = true;
     }
 
@@ -917,19 +1079,19 @@ class _HomeShellState extends State<HomeShell> {
     CounterFeedback.warningMedium();
     final step2 = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Final Confirmation'),
         content: const Text(
           'All data will be permanently deleted and invoice numbering will reset to SPT-0001. Proceed?',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Wipe Everything'),
           ),
         ],
@@ -945,6 +1107,7 @@ class _HomeShellState extends State<HomeShell> {
       payments: const [],
       creditNotes: const [],
       stockAdjustments: const [],
+      purchaseLogs: const [],
       activityLogs: [
         {
           'time': DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now()),
@@ -985,10 +1148,15 @@ class _HomeShellState extends State<HomeShell> {
           'New update is ready. Please install to continue.',
     );
 
-    if (!context.mounted) return;
+    if (!context.mounted) {
+      verCtrl.dispose();
+      urlCtrl.dispose();
+      notesCtrl.dispose();
+      return;
+    }
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Push Mandatory Update'),
         content: SingleChildScrollView(
           child: Column(
@@ -1028,23 +1196,28 @@ class _HomeShellState extends State<HomeShell> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Publish Update'),
           ),
         ],
       ),
     );
-    if (ok != true) return;
     final nextVer =
         (int.tryParse(verCtrl.text.trim()) ?? kAppVersionCode).clamp(1, 9999);
+    final apkUrl = urlCtrl.text.trim();
+    final releaseNotes = notesCtrl.text.trim();
+    verCtrl.dispose();
+    urlCtrl.dispose();
+    notesCtrl.dispose();
+    if (ok != true) return;
     await _db.doc(kMetaDocPath).set({
       'minVersionCode': nextVer,
-      'apkUrl': urlCtrl.text.trim(),
-      'releaseNotes': notesCtrl.text.trim(),
+      'apkUrl': apkUrl,
+      'releaseNotes': releaseNotes,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
     CounterFeedback.billSaved();
@@ -1084,11 +1257,20 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
+  Future<void> _openAfterPop(
+    BuildContext sheetCtx,
+    VoidCallback action,
+  ) async {
+    await Navigator.of(sheetCtx).maybePop();
+    await Future.delayed(const Duration(milliseconds: 140));
+    if (mounted) action();
+  }
+
   void _showMoreSheet(BuildContext context, BusinessData data) {
     showGlassSheet(
       context: context,
       isScrollControlled: true,
-      builder: (_) => SafeArea(
+      builder: (moreCtx) => SafeArea(
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1115,9 +1297,9 @@ class _HomeShellState extends State<HomeShell> {
                 value: data.muteSound,
                 onChanged: (val) async {
                   CounterFeedback.soundEnabled = !val;
+                  await Navigator.of(moreCtx).maybePop();
                   await _save(data.copyWith(muteSound: val),
                       previousData: data);
-                  if (context.mounted) Navigator.pop(context);
                 },
               ),
               ListTile(
@@ -1127,70 +1309,84 @@ class _HomeShellState extends State<HomeShell> {
                       ? 'Set App Lock PIN'
                       : 'Change / Remove PIN',
                 ),
-                onTap: () {
-                  Navigator.pop(context);
-                  _setPinDialog(context, data);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.history_rounded, color: kSkyDark),
-                title: const Text('Activity Log (Audit History)'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _showActivityLogSheet(context, data);
-                },
+                onTap: () => _openAfterPop(
+                  moreCtx,
+                  () => _setPinDialog(context, data),
+                ),
               ),
               ListTile(
                 leading:
                     const Icon(Icons.request_quote_outlined, color: kSkyDark),
-                title: const Text('Quotations / Drafts'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _showQuotationsSheet(context, data);
-                },
+                title: Text(
+                  'Quotations / Drafts (${data.quotations.length})',
+                ),
+                subtitle: const Text('1-Click Convert to Final Invoice'),
+                onTap: () => _openAfterPop(
+                  moreCtx,
+                  () => _showQuotationsSheet(context, data),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.move_to_inbox_rounded,
+                    color: Color(0xFF047857)),
+                title: Text(
+                  'Purchase / Inward History (${data.purchaseLogs.length})',
+                ),
+                onTap: () => _openAfterPop(
+                  moreCtx,
+                  () => _showPurchaseLogsSheet(context, data),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.history_rounded, color: kSkyDark),
+                title: const Text('Activity Log (Audit History)'),
+                onTap: () => _openAfterPop(
+                  moreCtx,
+                  () => _showActivityLogSheet(context, data),
+                ),
               ),
               ListTile(
                 leading: const Icon(Icons.nights_stay_rounded, color: kSkyDark),
                 title: const Text('Daily Closing & Overdue WhatsApp'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _showClosingSheet(context, data);
-                },
+                onTap: () => _openAfterPop(
+                  moreCtx,
+                  () => _showClosingSheet(context, data),
+                ),
               ),
               ListTile(
                 leading: const Icon(Icons.download_for_offline_rounded,
                     color: kSkyDark),
                 title: const Text('Export JSON Backup'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _shareJsonBackup(data);
-                },
+                onTap: () => _openAfterPop(
+                  moreCtx,
+                  () => _shareJsonBackup(data),
+                ),
               ),
               ListTile(
                 leading: const Icon(Icons.restore_rounded, color: kSkyDark),
                 title: const Text('Restore JSON Backup'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _restoreJsonDialog(context, data);
-                },
+                onTap: () => _openAfterPop(
+                  moreCtx,
+                  () => _restoreJsonDialog(context, data),
+                ),
               ),
               ListTile(
                 leading: const Icon(Icons.settings_backup_restore_rounded,
                     color: kSkyDark),
                 title: const Text('Reset Invoice Number'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _resetInvoiceSeqDialog(context, data);
-                },
+                onTap: () => _openAfterPop(
+                  moreCtx,
+                  () => _resetInvoiceSeqDialog(context, data),
+                ),
               ),
               ListTile(
                 leading:
                     const Icon(Icons.system_update_rounded, color: kSkyDark),
                 title: const Text('Push Mandatory Update (Admin)'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _pushUpdateDialog(context);
-                },
+                onTap: () => _openAfterPop(
+                  moreCtx,
+                  () => _pushUpdateDialog(context),
+                ),
               ),
               ListTile(
                 leading: const Icon(Icons.delete_sweep_rounded,
@@ -1199,18 +1395,18 @@ class _HomeShellState extends State<HomeShell> {
                   'Reset Entire App (Password Required)',
                   style: TextStyle(color: Colors.redAccent),
                 ),
-                onTap: () {
-                  Navigator.pop(context);
-                  _resetEntireAppDialog(context, data);
-                },
+                onTap: () => _openAfterPop(
+                  moreCtx,
+                  () => _resetEntireAppDialog(context, data),
+                ),
               ),
               ListTile(
                 leading:
                     const Icon(Icons.logout_rounded, color: Colors.redAccent),
                 title: const Text('Sign Out'),
-                onTap: () {
-                  Navigator.pop(context);
-                  widget.onSignOut();
+                onTap: () async {
+                  await Navigator.of(moreCtx).maybePop();
+                  await widget.onSignOut();
                 },
               ),
               const SizedBox(height: 8),
@@ -1225,7 +1421,7 @@ class _HomeShellState extends State<HomeShell> {
     final ctrl = TextEditingController(text: d.appPin);
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('App Lock PIN'),
         content: TextField(
           controller: ctrl,
@@ -1237,38 +1433,108 @@ class _HomeShellState extends State<HomeShell> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Save PIN'),
           ),
         ],
       ),
     );
+    final pin = ctrl.text.trim();
+    ctrl.dispose();
     if (ok != true) return;
     await _save(
       _withLog(
-        d.copyWith(appPin: ctrl.text.trim()),
-        ctrl.text.trim().isEmpty ? 'App PIN disabled' : 'App PIN updated',
+        d.copyWith(appPin: pin),
+        pin.isEmpty ? 'App PIN disabled' : 'App PIN updated',
       ),
       previousData: d,
+    );
+  }
+
+  void _showPurchaseLogsSheet(BuildContext context, BusinessData d) {
+    showGlassSheet(
+      context: context,
+      builder: (sheetCtx) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Purchase / Stock Inward History',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(sheetCtx).maybePop(),
+                ),
+              ],
+            ),
+            const Divider(),
+            if (d.purchaseLogs.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: Text('No purchase inward entries recorded yet.'),
+              )
+            else
+              SizedBox(
+                height: 320,
+                child: ListView.builder(
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: d.purchaseLogs.length,
+                  itemBuilder: (_, i) {
+                    final p = d.purchaseLogs[i];
+                    return ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.move_to_inbox_rounded,
+                          color: Color(0xFF047857)),
+                      title: Text(
+                        '${p['itemName']} (+${p['qty']}) · ${fmtINR((p['total'] as num?) ?? 0)}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        '${p['date']} · Rate: ${fmtINR((p['cost'] as num?) ?? 0)}${(p['supplier']?.toString().isNotEmpty ?? false) ? ' · ${p['supplier']}' : ''}${(p['billNo']?.toString().isNotEmpty ?? false) ? ' (#${p['billNo']})' : ''}',
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
   void _showActivityLogSheet(BuildContext context, BusinessData d) {
     showGlassSheet(
       context: context,
-      builder: (_) => Padding(
+      builder: (sheetCtx) => Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Activity Log',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Activity Log',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: () => Navigator.of(sheetCtx).maybePop(),
+                ),
+              ],
             ),
             const Divider(),
             if (d.activityLogs.isEmpty)
@@ -1301,71 +1567,572 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  void _showQuotationsSheet(BuildContext context, BusinessData d) {
-    showGlassSheet(
+  Future<JsonMap?> _convertDraftDirectToInvoice(
+    BuildContext context,
+    BusinessData d,
+    JsonMap draft,
+  ) async {
+    final rawItems = ((draft['items'] as List?) ?? const [])
+        .map((e) => JsonMap.from(e as Map))
+        .toList();
+    final cleanItems = rawItems
+        .where((it) => ((it['qty'] as num?)?.toInt() ?? 0) > 0)
+        .map((it) {
+          final q = (it['qty'] as num?)?.toInt() ?? 0;
+          final r = _exact2((it['rate'] as num?)?.toDouble() ?? 0);
+          return {
+            ...it,
+            'qty': q,
+            'rate': r,
+            'amount': _exact2(q * r),
+          };
+        })
+        .toList();
+
+    if (cleanItems.isEmpty) {
+      CounterFeedback.warningMedium();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Draft has no valid items with Qty > 0.'),
+          ),
+        );
+      }
+      return null;
+    }
+
+    final draftPartyId = draft['partyId']?.toString() ?? '';
+    final draftPartyName = draft['partyName']?.toString().trim() ?? '';
+    JsonMap matchedParty = const {};
+    if (draftPartyId.isNotEmpty && draftPartyId != 'walk_in') {
+      matchedParty = d.parties.firstWhere(
+        (p) => p['id'].toString() == draftPartyId,
+        orElse: () => const {},
+      );
+    }
+    if (matchedParty.isEmpty && draftPartyName.isNotEmpty) {
+      matchedParty = d.parties.firstWhere(
+        (p) => p['name'].toString().toLowerCase() ==
+            draftPartyName.toLowerCase(),
+        orElse: () => const {},
+      );
+    }
+
+    final isWalkIn = matchedParty.isEmpty;
+    final finalPartyId = isWalkIn ? 'walk_in' : matchedParty['id'].toString();
+    final finalPartyName = isWalkIn
+        ? (draftPartyName.isNotEmpty ? draftPartyName : 'Cash Customer')
+        : matchedParty['name'].toString();
+    final finalPartyPhone = isWalkIn
+        ? (draft['partyPhone']?.toString() ?? '')
+        : (matchedParty['phone']?.toString() ?? '');
+
+    final overStockNotes = <String>[];
+    for (final it in cleanItems) {
+      if (it['manual'] == true) continue;
+      final sObj = d.stock.firstWhere(
+        (s) => s['id'].toString() == it['itemId'].toString(),
+        orElse: () => const {},
+      );
+      if (sObj.isEmpty) continue;
+      final avail = (sObj['qty'] as num?)?.toInt() ?? 0;
+      final need = (it['qty'] as num?)?.toInt() ?? 0;
+      if (need > avail) {
+        overStockNotes.add('${it['name']} (Need $need, Stk $avail)');
+      }
+    }
+
+    final zeroRateItems = cleanItems
+        .where((it) => ((it['rate'] as num?)?.toDouble() ?? 0) <= 0)
+        .toList();
+
+    final rawSum = cleanItems.fold<double>(
+      0,
+      (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0),
+    );
+    final discount = _exact2((draft['discount'] as num?)?.toDouble() ?? 0);
+    final transport = _exact2((draft['transport'] as num?)?.toDouble() ?? 0);
+    final billTotal =
+        _exact2((rawSum - discount + transport).clamp(0.0, double.infinity));
+    final prevBalance = isWalkIn
+        ? 0.0
+        : _exact2(d.partyBalance(finalPartyId).clamp(0.0, double.infinity));
+    final netPayable = _exact2(billTotal + prevBalance);
+    final billNo = 'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}';
+    final todayIso = DateFormat('yyyy-MM-dd').format(todayDateOnly());
+    final todayDisp = DateFormat('dd-MM-yyyy').format(todayDateOnly());
+
+    final warnings = <String>[];
+    if (overStockNotes.isNotEmpty) {
+      warnings.add('Low stock: ${overStockNotes.join(', ')}');
+    }
+    if (zeroRateItems.isNotEmpty) {
+      warnings.add(
+        '₹0 rate items: ${zeroRateItems.map((e) => e['name']).join(', ')}',
+      );
+    }
+
+    final confirmed = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+      builder: (dialogCtx) => AlertDialog(
+        title: Text('Convert to $billNo?'),
+        content: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Saved Quotations / Drafts',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            Text(
+              'Party: $finalPartyName',
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
-            const SizedBox(height: 8),
-            if (d.quotations.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text('No draft quotations saved.'),
-              )
-            else
-              SizedBox(
-                height: 300,
-                child: ListView.builder(
-                  physics: const BouncingScrollPhysics(),
-                  itemCount: d.quotations.length,
-                  itemBuilder: (_, i) {
-                    final q = d.quotations[i];
-                    return ListTile(
-                      title: Text(
-                        '${q['partyName']} — ${fmtINR((q['grandTotal'] as num?) ?? 0)}',
-                      ),
-                      subtitle: Text('${q['date']}'),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Preview PDF',
-                            icon: const Icon(Icons.preview_rounded,
-                                color: kSkyDark),
-                            onPressed: () =>
-                                openInvoicePreviewDialog(context, q),
-                          ),
-                          IconButton(
-                            tooltip: 'Delete Draft',
-                            icon: const Icon(Icons.delete_outline,
-                                color: Colors.redAccent),
-                            onPressed: () async {
-                              final next = d.quotations
-                                  .where((e) => e['id'] != q['id'])
-                                  .toList();
-                              await _save(
-                                d.copyWith(quotations: next),
-                                previousData: d,
-                              );
-                              if (context.mounted) Navigator.pop(context);
-                            },
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+            Text('Date: $todayDisp · ${cleanItems.length} item(s)'),
+            const SizedBox(height: 6),
+            Text(
+              'Bill Total: ${fmtINR(billTotal)}',
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                color: kSkyDark,
+              ),
+            ),
+            if (prevBalance > 0)
+              Text('Net Payable (with prev due): ${fmtINR(netPayable)}'),
+            if (warnings.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFFBEB),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  warnings.join('\n'),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xFF92400E),
+                  ),
                 ),
               ),
+            ],
           ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF059669),
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            icon: const Icon(Icons.check_rounded, size: 18),
+            label: const Text('Confirm & Save Bill'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return null;
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final JsonMap inv = {
+      'id': 'inv_$nowMs',
+      'createdAtMs': nowMs,
+      'updatedAtMs': nowMs,
+      'status': 'active',
+      'docType': 'tax_free',
+      'billNo': billNo,
+      'biltyNo': draft['biltyNo']?.toString() ?? '',
+      'partyId': finalPartyId,
+      'partyName': finalPartyName,
+      'partyPhone': finalPartyPhone,
+      'date': todayIso,
+      'items': cleanItems,
+      'discount': discount,
+      'transport': transport,
+      'roundOff': 0.0,
+      'grandTotal': billTotal,
+      'previousBalance': prevBalance,
+      'netPayable': netPayable,
+    };
+
+    final updatedStock = _deductStockForInvoice(d.stock, inv);
+
+    final updatedRates = Map<String, JsonMap>.from(d.partyLastRates);
+    if (!isWalkIn) {
+      for (final it in cleanItems) {
+        if (it['manual'] == true) continue;
+        updatedRates['${finalPartyId}_${it['itemId']}'] = {'rate': it['rate']};
+      }
+    }
+
+    final updatedParties = isWalkIn
+        ? d.parties
+        : (List<JsonMap>.from(d.parties)
+          ..removeWhere((p) => p['id'].toString() == finalPartyId)
+          ..insert(0, {
+            ...matchedParty,
+            'updatedAtMs': nowMs,
+          }));
+
+    final draftId = draft['id']?.toString();
+    final updatedQuotes = d.quotations
+        .where((e) => e['id']?.toString() != draftId)
+        .toList();
+
+    final saved = await _save(
+      _withLog(
+        d.copyWith(
+          stock: updatedStock,
+          parties: updatedParties,
+          invoices: [inv, ...d.invoices],
+          quotations: updatedQuotes,
+          partyLastRates: updatedRates,
+          nextInvoiceSeq: d.nextInvoiceSeq + 1,
+        ),
+        'Converted draft to $billNo for $finalPartyName (${fmtINR(billTotal)})',
+      ),
+      previousData: d,
+    );
+    if (!saved) return null;
+    CounterFeedback.billSaved();
+    return inv;
+  }
+
+  void _showQuotationsSheet(BuildContext context, BusinessData initialData) {
+    BusinessData currentData = initialData;
+    String? busyDraftId;
+
+    showGlassSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (innerCtx, setLocal) {
+          final quotes = currentData.quotations;
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(innerCtx).size.height * 0.82,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Quotations / Drafts (${quotes.length})',
+                                style: const TextStyle(
+                                  fontSize: 17.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: kInkDark,
+                                ),
+                              ),
+                              const Text(
+                                'Tap "Make Bill" for instant final invoice conversion',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: kInkMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: busyDraftId != null
+                              ? null
+                              : () => Navigator.of(sheetCtx).maybePop(),
+                        ),
+                      ],
+                    ),
+                    const Divider(),
+                    if (quotes.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 28),
+                        child: Center(
+                          child: Text(
+                            'No draft quotations saved.',
+                            style: TextStyle(color: kInkMuted),
+                          ),
+                        ),
+                      )
+                    else
+                      Flexible(
+                        child: ListView.builder(
+                          shrinkWrap: true,
+                          physics: const BouncingScrollPhysics(),
+                          itemCount: quotes.length,
+                          itemBuilder: (_, i) {
+                            final q = quotes[i];
+                            final qId = q['id']?.toString() ?? 'idx_$i';
+                            final isBusy = busyDraftId == qId;
+                            final anyBusy = busyDraftId != null;
+                            final itemCount =
+                                ((q['items'] as List?) ?? const []).length;
+                            final total =
+                                (q['grandTotal'] as num?)?.toDouble() ?? 0;
+
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: GlassCard(
+                                radius: 16,
+                                padding: const EdgeInsets.all(10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '${q['partyName'] ?? 'Cash Customer'}',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 14.5,
+                                              color: kInkDark,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        Text(
+                                          fmtINR(total),
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 14,
+                                            color: kSkyDark,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures()
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${q['date'] ?? '-'} · $itemCount item(s)${(q['biltyNo']?.toString().isNotEmpty ?? false) ? ' · LR: ${q['biltyNo']}' : ''}',
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: kInkMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: FilledButton.icon(
+                                            style: FilledButton.styleFrom(
+                                              backgroundColor:
+                                                  const Color(0xFF059669),
+                                              foregroundColor: Colors.white,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 10,
+                                                vertical: 8,
+                                              ),
+                                            ),
+                                            onPressed: anyBusy
+                                                ? null
+                                                : () async {
+                                                    setLocal(() =>
+                                                        busyDraftId = qId);
+                                                    final createdInv =
+                                                        await _convertDraftDirectToInvoice(
+                                                      innerCtx,
+                                                      currentData,
+                                                      q,
+                                                    );
+                                                    if (createdInv == null) {
+                                                      if (innerCtx.mounted) {
+                                                        setLocal(() =>
+                                                            busyDraftId = null);
+                                                      }
+                                                      return;
+                                                    }
+                                                    if (sheetCtx.mounted) {
+                                                      await Navigator.of(
+                                                              sheetCtx)
+                                                          .maybePop();
+                                                    }
+                                                    await Future.delayed(
+                                                      const Duration(
+                                                          milliseconds: 140),
+                                                    );
+                                                    if (mounted &&
+                                                        context.mounted) {
+                                                      await showBillSavedPop(
+                                                        context,
+                                                        createdInv['billNo']
+                                                            .toString(),
+                                                      );
+                                                      if (mounted &&
+                                                          context.mounted) {
+                                                        await openInvoicePreviewDialog(
+                                                          context,
+                                                          createdInv,
+                                                        );
+                                                      }
+                                                    }
+                                                  },
+                                            icon: isBusy
+                                                ? const SizedBox(
+                                                    width: 14,
+                                                    height: 14,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: Colors.white,
+                                                    ),
+                                                  )
+                                                : const Icon(
+                                                    Icons.check_circle_rounded,
+                                                    size: 16,
+                                                  ),
+                                            label: Text(
+                                              isBusy
+                                                  ? 'Saving...'
+                                                  : 'Make Bill',
+                                              style: const TextStyle(
+                                                  fontSize: 12.5),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        IconButton.filledTonal(
+                                          style: IconButton.styleFrom(
+                                              backgroundColor: kSkyTint),
+                                          tooltip: 'Edit before Finalizing',
+                                          icon: const Icon(Icons.edit_outlined,
+                                              size: 18, color: kSkyDark),
+                                          onPressed: anyBusy
+                                              ? null
+                                              : () => _openAfterPop(
+                                                    sheetCtx,
+                                                    () =>
+                                                        _openCreateInvoiceSheet(
+                                                      context,
+                                                      currentData,
+                                                      initialDraft: q,
+                                                    ),
+                                                  ),
+                                        ),
+                                        IconButton.filledTonal(
+                                          style: IconButton.styleFrom(
+                                              backgroundColor: kSkyTint),
+                                          tooltip: 'Preview PDF',
+                                          icon: const Icon(
+                                              Icons.preview_rounded,
+                                              size: 18,
+                                              color: kSkyDark),
+                                          onPressed: anyBusy
+                                              ? null
+                                              : () => openInvoicePreviewDialog(
+                                                    innerCtx,
+                                                    q,
+                                                  ),
+                                        ),
+                                        IconButton.filledTonal(
+                                          style: IconButton.styleFrom(
+                                            backgroundColor:
+                                                const Color(0xFFFEF2F2),
+                                          ),
+                                          tooltip: 'Delete Draft',
+                                          icon: const Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                            color: Colors.redAccent,
+                                          ),
+                                          onPressed: anyBusy
+                                              ? null
+                                              : () async {
+                                                  final delOk =
+                                                      await showGlassDialog<
+                                                          bool>(
+                                                    context: innerCtx,
+                                                    builder: (dialogCtx) =>
+                                                        AlertDialog(
+                                                      title: const Text(
+                                                          'Delete Draft?'),
+                                                      content: Text(
+                                                        'Delete draft quotation for "${q['partyName'] ?? 'Cash Customer'}" (${fmtINR(total)})?',
+                                                      ),
+                                                      actions: [
+                                                        TextButton(
+                                                          onPressed: () =>
+                                                              Navigator.of(
+                                                                      dialogCtx)
+                                                                  .pop(false),
+                                                          child: const Text(
+                                                              'Cancel'),
+                                                        ),
+                                                        FilledButton(
+                                                          style: FilledButton
+                                                              .styleFrom(
+                                                            backgroundColor:
+                                                                Colors
+                                                                    .redAccent,
+                                                          ),
+                                                          onPressed: () =>
+                                                              Navigator.of(
+                                                                      dialogCtx)
+                                                                  .pop(true),
+                                                          child: const Text(
+                                                              'Delete'),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  );
+                                                  if (delOk != true ||
+                                                      !innerCtx.mounted) {
+                                                    return;
+                                                  }
+                                                  setLocal(
+                                                      () => busyDraftId = qId);
+                                                  final prevData = currentData;
+                                                  final nextQuotes = currentData
+                                                      .quotations
+                                                      .where((e) =>
+                                                          e['id']?.toString() !=
+                                                          qId)
+                                                      .toList();
+                                                  final nextData = _withLog(
+                                                    currentData.copyWith(
+                                                        quotations: nextQuotes),
+                                                    'Deleted draft for ${q['partyName'] ?? 'Cash Customer'}',
+                                                  );
+                                                  await _save(
+                                                    nextData,
+                                                    previousData: prevData,
+                                                  );
+                                                  CounterFeedback.tapLight();
+                                                  if (innerCtx.mounted) {
+                                                    setLocal(() {
+                                                      currentData = nextData;
+                                                      busyDraftId = null;
+                                                    });
+                                                  }
+                                                },
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1374,7 +2141,7 @@ class _HomeShellState extends State<HomeShell> {
     final ctrl = TextEditingController();
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Restore JSON Backup'),
         content: TextField(
           controller: ctrl,
@@ -1385,19 +2152,21 @@ class _HomeShellState extends State<HomeShell> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Restore'),
           ),
         ],
       ),
     );
-    if (ok != true || ctrl.text.trim().isEmpty) return;
+    final rawText = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok != true || rawText.isEmpty) return;
     try {
-      final decoded = jsonDecode(ctrl.text.trim());
+      final decoded = jsonDecode(rawText);
       if (decoded is! Map) throw const FormatException('Invalid JSON');
       final restored = BusinessData.fromMap(JsonMap.from(decoded));
       await _save(
@@ -1452,7 +2221,7 @@ class _HomeShellState extends State<HomeShell> {
     final ctrl = TextEditingController(text: d.nextInvoiceSeq.toString());
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Reset Invoice Sequence'),
         content: TextField(
           controller: ctrl,
@@ -1461,18 +2230,19 @@ class _HomeShellState extends State<HomeShell> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Reset'),
           ),
         ],
       ),
     );
-    if (ok != true) return;
     final nextSeq = (int.tryParse(ctrl.text.trim()) ?? 1).clamp(1, 9999999);
+    ctrl.dispose();
+    if (ok != true) return;
     await _save(
       _withLog(
         d.copyWith(nextInvoiceSeq: nextSeq),
@@ -1499,7 +2269,12 @@ class _HomeShellState extends State<HomeShell> {
     final items = ((oldInv['items'] as List?) ?? const [])
         .map((e) => JsonMap.from(e as Map))
         .toList();
-    if (items.isEmpty) return;
+    if (items.isEmpty) {
+      biltyCtrl.dispose();
+      discCtrl.dispose();
+      transCtrl.dispose();
+      return;
+    }
 
     final oldQtyById = <String, int>{};
     for (final it in items) {
@@ -1511,7 +2286,7 @@ class _HomeShellState extends State<HomeShell> {
 
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => StatefulBuilder(
+      builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           title: Text('Edit ${oldInv['billNo']} (All Items)'),
           content: SingleChildScrollView(
@@ -1572,13 +2347,15 @@ class _HomeShellState extends State<HomeShell> {
                 ...items.asMap().entries.map((entry) {
                   final i = entry.key;
                   final it = entry.value;
+                  final id = it['itemId']?.toString() ?? '';
                   final stockObj = d.stock.firstWhere(
-                    (s) => s['id'] == it['itemId'],
-                    orElse: () => const {'qty': 999999},
+                    (s) => s['id'].toString() == id,
+                    orElse: () => const {'qty': 0},
                   );
-                  final avail = (stockObj['qty'] as num?)?.toInt() ?? 0;
+                  final avail = ((stockObj['qty'] as num?)?.toInt() ?? 0) +
+                      (oldQtyById[id] ?? 0);
                   return DraftItemTile(
-                    key: ValueKey('edit_${it['itemId']}_$i'),
+                    key: ValueKey('edit_${id}_$i'),
                     item: it,
                     availableStock: avail,
                     onChanged: () => setLocal(() {}),
@@ -1590,34 +2367,45 @@ class _HomeShellState extends State<HomeShell> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, true),
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
               child: const Text('Update'),
             ),
           ],
         ),
       ),
     );
-    if (ok != true) return;
+    final biltyText = biltyCtrl.text.trim();
+    final discount = _exact2(double.tryParse(discCtrl.text.trim()) ?? 0);
+    final transport = _exact2(double.tryParse(transCtrl.text.trim()) ?? 0);
+    biltyCtrl.dispose();
+    discCtrl.dispose();
+    transCtrl.dispose();
+
+    if (ok != true || !context.mounted) return;
 
     if (isFutureDate(selectedDate)) {
       CounterFeedback.warningMedium();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Future dates are not allowed on invoices.'),
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Future dates are not allowed on invoices.'),
+        ),
+      );
       return;
     }
 
     final cleanItems =
         items.where((it) => ((it['qty'] as num?)?.toInt() ?? 0) > 0).toList();
-    if (cleanItems.isEmpty) return;
+    if (cleanItems.isEmpty) {
+      CounterFeedback.warningMedium();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Keep at least 1 item with Qty > 0.')),
+      );
+      return;
+    }
 
     final newQtyById = <String, int>{};
     for (final it in cleanItems) {
@@ -1625,6 +2413,73 @@ class _HomeShellState extends State<HomeShell> {
       final id = it['itemId']?.toString() ?? '';
       newQtyById[id] =
           (newQtyById[id] ?? 0) + ((it['qty'] as num?)?.toInt() ?? 0);
+    }
+
+    final overStockNames = <String>[];
+    for (final entry in newQtyById.entries) {
+      final sObj = d.stock.firstWhere(
+        (s) => s['id'].toString() == entry.key,
+        orElse: () => const {},
+      );
+      if (sObj.isEmpty) continue;
+      final maxAllowed = ((sObj['qty'] as num?)?.toInt() ?? 0) +
+          (oldQtyById[entry.key] ?? 0);
+      if (entry.value > maxAllowed) {
+        overStockNames.add(
+          '${sObj['name']} (Need ${entry.value}, Avail $maxAllowed)',
+        );
+      }
+    }
+
+    if (overStockNames.isNotEmpty) {
+      CounterFeedback.warningMedium();
+      final proceedStock = await showGlassDialog<bool>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          title: const Text('Over-Stock Warning!'),
+          content: Text(
+            'These items exceed available stock:\n${overStockNames.join('\n')}\n\nDo you still want to update this bill?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: const Text('Update Anyway'),
+            ),
+          ],
+        ),
+      );
+      if (proceedStock != true || !context.mounted) return;
+    }
+
+    final zeroRateItems = cleanItems
+        .where((it) => ((it['rate'] as num?)?.toDouble() ?? 0) <= 0)
+        .toList();
+    if (zeroRateItems.isNotEmpty) {
+      CounterFeedback.warningMedium();
+      final proceedZero = await showGlassDialog<bool>(
+        context: context,
+        builder: (dialogCtx) => AlertDialog(
+          title: const Text('₹0 Rate Warning!'),
+          content: Text(
+            '${zeroRateItems.length} item(s) have ₹0 rate:\n${zeroRateItems.map((e) => e['name']).join(', ')}\n\nUpdate bill anyway?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: const Text('Update Anyway'),
+            ),
+          ],
+        ),
+      );
+      if (proceedZero != true) return;
     }
 
     final nextStock = d.stock.map((s) {
@@ -1639,19 +2494,18 @@ class _HomeShellState extends State<HomeShell> {
       0,
       (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0),
     );
-    final discount = _exact2(double.tryParse(discCtrl.text.trim()) ?? 0);
-    final transport = _exact2(double.tryParse(transCtrl.text.trim()) ?? 0);
     final beforeRound =
         (rawSum - discount + transport).clamp(0.0, double.infinity);
     final exactTotal = _exact2(beforeRound);
     const roundOff = 0.0;
-    final prevDue = _exact2((oldInv['previousBalance'] as num?)?.toDouble() ?? 0);
+    final prevDue =
+        _exact2((oldInv['previousBalance'] as num?)?.toDouble() ?? 0);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
     final updatedInv = {
       ...oldInv,
       'date': DateFormat('yyyy-MM-dd').format(selectedDate),
-      'biltyNo': biltyCtrl.text.trim(),
+      'biltyNo': biltyText,
       'items': cleanItems,
       'discount': discount,
       'transport': transport,
@@ -1668,7 +2522,7 @@ class _HomeShellState extends State<HomeShell> {
     await _save(
       _withLog(
         d.copyWith(stock: nextStock, invoices: nextInvoices),
-        'Edited ${oldInv['billNo']}',
+        'Edited ${oldInv['billNo']} (${fmtINR(exactTotal)})',
       ),
       previousData: d,
     );
@@ -1687,7 +2541,7 @@ class _HomeShellState extends State<HomeShell> {
 
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Add Manual Item (No Stock Cut)'),
         content: SingleChildScrollView(
           child: Column(
@@ -1741,31 +2595,38 @@ class _HomeShellState extends State<HomeShell> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Add to Bill'),
           ),
         ],
       ),
     );
-    if (ok != true) return;
     final name = nameCtrl.text.trim();
+    final hsn = hsnCtrl.text.trim();
+    final note = noteCtrl.text.trim();
     final qty = (int.tryParse(qtyCtrl.text.trim()) ?? 0).clamp(1, 999999);
     final rate = _exact2(
       (double.tryParse(rateCtrl.text.trim()) ?? 0).clamp(0.0, 99999999.0),
     );
-    if (name.isEmpty) return;
+    nameCtrl.dispose();
+    hsnCtrl.dispose();
+    qtyCtrl.dispose();
+    rateCtrl.dispose();
+    noteCtrl.dispose();
+
+    if (ok != true || name.isEmpty) return;
 
     CounterFeedback.itemAdded();
     onAddManual({
       'itemId': 'manual_${DateTime.now().microsecondsSinceEpoch}',
       'manual': true,
       'name': name,
-      'hsn': hsnCtrl.text.trim(),
-      'note': noteCtrl.text.trim(),
+      'hsn': hsn,
+      'note': note,
       'category': 'Manual',
       'qty': qty,
       'rate': rate,
@@ -1775,21 +2636,62 @@ class _HomeShellState extends State<HomeShell> {
 
   Future<void> _openCreateInvoiceSheet(
     BuildContext context,
-    BusinessData d,
-  ) async {
+    BusinessData d, {
+    JsonMap? initialDraft,
+  }) async {
     String? partyId =
         d.parties.isNotEmpty ? d.parties.first['id'].toString() : null;
     bool walkInMode = d.parties.isEmpty;
-    String docType = 'tax_free';
+    String docType = initialDraft?['docType']?.toString() ?? 'tax_free';
     DateTime selectedDate = todayDateOnly();
     final partySearchCtrl = TextEditingController();
-    final biltyCtrl = TextEditingController();
-    final discCtrl = TextEditingController(text: '0');
-    final transCtrl = TextEditingController(text: '0');
+    final biltyCtrl = TextEditingController(
+      text: initialDraft?['biltyNo']?.toString() ?? '',
+    );
+    final discCtrl = TextEditingController(
+      text: '${initialDraft?['discount'] ?? 0}',
+    );
+    final transCtrl = TextEditingController(
+      text: '${initialDraft?['transport'] ?? 0}',
+    );
     final searchCtrl = TextEditingController();
-    final draftItems = <JsonMap>[];
-    bool showPicker = true;
+    final draftItems = ((initialDraft?['items'] as List?) ?? const [])
+        .map((e) => JsonMap.from(e as Map))
+        .toList();
+    final loadedDraftId = initialDraft?['id']?.toString();
+
+    if (initialDraft != null) {
+      final draftPartyId = initialDraft['partyId']?.toString() ?? '';
+      final draftPartyName = initialDraft['partyName']?.toString() ?? '';
+      JsonMap matchedParty = const {};
+      if (draftPartyId.isNotEmpty && draftPartyId != 'walk_in') {
+        matchedParty = d.parties.firstWhere(
+          (p) => p['id'].toString() == draftPartyId,
+          orElse: () => const {},
+        );
+      }
+      if (matchedParty.isEmpty && draftPartyName.isNotEmpty) {
+        matchedParty = d.parties.firstWhere(
+          (p) =>
+              p['name'].toString().toLowerCase() ==
+              draftPartyName.toLowerCase(),
+          orElse: () => const {},
+        );
+      }
+      if (matchedParty.isNotEmpty) {
+        partyId = matchedParty['id'].toString();
+        walkInMode = false;
+      } else if (draftPartyName.isNotEmpty) {
+        walkInMode = true;
+        partySearchCtrl.text = draftPartyName;
+      }
+    }
+
+    bool showPicker = draftItems.isEmpty;
+    bool sheetBusy = false;
+    bool forceAllowPop = false;
     String? flashItemId;
+    JsonMap? newlySavedInvoice;
 
     double rateForPartyItem(String? pId, JsonMap stockItem) {
       if (pId == null || pId.isEmpty) {
@@ -1801,19 +2703,25 @@ class _HomeShellState extends State<HomeShell> {
       return saved ?? ((stockItem['rate'] as num?)?.toDouble() ?? 0);
     }
 
-    void triggerFlash(void Function(void Function()) setLocal, String id) {
+    void triggerFlash(
+      BuildContext ctx,
+      void Function(void Function()) setLocal,
+      String id,
+    ) {
       setLocal(() => flashItemId = id);
       Future.delayed(const Duration(milliseconds: 280), () {
-        if (context.mounted) setLocal(() => flashItemId = null);
+        if (ctx.mounted) setLocal(() => flashItemId = null);
       });
     }
 
     void addDraft(
+      BuildContext ctx,
       void Function(void Function()) setLocal,
       JsonMap stockItem,
     ) {
       final itemId = stockItem['id'].toString();
-      final rate = _exact2(rateForPartyItem(walkInMode ? null : partyId, stockItem));
+      final rate =
+          _exact2(rateForPartyItem(walkInMode ? null : partyId, stockItem));
       final idx = draftItems.indexWhere((e) => e['itemId'] == itemId);
       CounterFeedback.itemAdded();
       if (idx >= 0) {
@@ -1837,14 +2745,14 @@ class _HomeShellState extends State<HomeShell> {
           'amount': rate,
         });
       }
-      triggerFlash(setLocal, itemId);
+      triggerFlash(ctx, setLocal, itemId);
     }
 
     await showGlassSheet(
       context: context,
       isScrollControlled: true,
       enableDrag: false,
-      builder: (_) => StatefulBuilder(
+      builder: (sheetCtx) => StatefulBuilder(
         builder: (ctx, setLocal) {
           final pq = partySearchCtrl.text.trim();
           final pqLow = pq.toLowerCase();
@@ -1883,13 +2791,15 @@ class _HomeShellState extends State<HomeShell> {
               (partyObj['creditLimit'] as num?)?.toDouble() ?? 0;
           final prevBalance = effectiveWalkIn
               ? 0.0
-              : _exact2(d.partyBalance(partyId ?? '').clamp(0.0, double.infinity));
+              : _exact2(
+                  d.partyBalance(partyId ?? '').clamp(0.0, double.infinity));
           final rawSum = draftItems.fold<double>(
             0,
             (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0),
           );
           final discount = _exact2(double.tryParse(discCtrl.text.trim()) ?? 0);
-          final transport = _exact2(double.tryParse(transCtrl.text.trim()) ?? 0);
+          final transport =
+              _exact2(double.tryParse(transCtrl.text.trim()) ?? 0);
           final beforeRound =
               (rawSum - discount + transport).clamp(0.0, double.infinity);
           final billTotal = _exact2(beforeRound);
@@ -1916,64 +2826,104 @@ class _HomeShellState extends State<HomeShell> {
                   orElse: () => const {},
                 );
 
-          JsonMap buildDraftInvoice() => {
-                'billNo':
-                    'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}',
-                'docType': docType,
-                'partyName': partyObj['name'],
-                'partyPhone': partyObj['phone'] ?? '',
-                'date': billDateIso,
-                'biltyNo': biltyCtrl.text.trim(),
-                'items': draftItems,
-                'discount': discount,
-                'transport': transport,
-                'roundOff': roundOff,
-                'grandTotal': billTotal,
-                'previousBalance': prevBalance,
-                'netPayable': netPayable,
-              };
+          JsonMap buildDraftInvoice() {
+            final nowMs = DateTime.now().millisecondsSinceEpoch;
+            return {
+              'billNo':
+                  'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}',
+              'docType': docType,
+              'partyId': effectiveWalkIn ? 'walk_in' : (partyId ?? 'walk_in'),
+              'isWalkIn': effectiveWalkIn,
+              'partyName': partyObj['name'],
+              'partyPhone': partyObj['phone'] ?? '',
+              'date': billDateIso,
+              'biltyNo': biltyCtrl.text.trim(),
+              'items': draftItems.map((e) => JsonMap.from(e)).toList(),
+              'discount': discount,
+              'transport': transport,
+              'roundOff': roundOff,
+              'grandTotal': billTotal,
+              'previousBalance': prevBalance,
+              'netPayable': netPayable,
+              'createdAtMs': initialDraft?['createdAtMs'] ?? nowMs,
+              'updatedAtMs': nowMs,
+            };
+          }
+
+          Future<void> saveAsDraft() async {
+            if (sheetBusy || draftItems.isEmpty) return;
+            setLocal(() => sheetBusy = true);
+            final quoteId =
+                loadedDraftId ?? 'q_${DateTime.now().millisecondsSinceEpoch}';
+            final quote = {
+              ...buildDraftInvoice(),
+              'id': quoteId,
+              'status': 'quotation',
+            };
+            final nextQuotes = d.quotations
+                .where((e) => e['id']?.toString() != quoteId)
+                .toList();
+            await _save(
+              _withLog(
+                d.copyWith(quotations: [quote, ...nextQuotes]),
+                'Saved Draft for ${partyObj['name']}',
+              ),
+              previousData: d,
+            );
+            CounterFeedback.billSaved();
+            if (ctx.mounted) {
+              setLocal(() {
+                sheetBusy = false;
+                forceAllowPop = true;
+              });
+              await Navigator.of(sheetCtx).maybePop();
+            }
+            if (mounted && context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    'Draft saved for ${partyObj['name']} (${fmtINR(billTotal)})',
+                  ),
+                ),
+              );
+            }
+          }
 
           return PopScope(
-            canPop: draftItems.isEmpty,
+            canPop: draftItems.isEmpty || forceAllowPop,
             onPopInvokedWithResult: (didPop, _) async {
-              if (didPop || draftItems.isEmpty) return;
+              if (didPop || draftItems.isEmpty || forceAllowPop || sheetBusy) {
+                return;
+              }
               final action = await showGlassDialog<String>(
                 context: ctx,
-                builder: (_) => AlertDialog(
+                builder: (dialogCtx) => AlertDialog(
                   title: const Text('Unsaved Bill'),
                   content: Text(
                     'Your bill has ${draftItems.length} item(s). What would you like to do?',
                   ),
                   actions: [
                     TextButton(
-                      onPressed: () => Navigator.pop(ctx, 'stay'),
+                      onPressed: () => Navigator.of(dialogCtx).pop('stay'),
                       child: const Text('Stay'),
                     ),
                     TextButton(
-                      onPressed: () => Navigator.pop(ctx, 'discard'),
+                      onPressed: () => Navigator.of(dialogCtx).pop('discard'),
                       child: const Text('Discard',
                           style: TextStyle(color: Colors.redAccent)),
                     ),
                     FilledButton(
-                      onPressed: () => Navigator.pop(ctx, 'draft'),
+                      onPressed: () => Navigator.of(dialogCtx).pop('draft'),
                       child: const Text('Save Draft'),
                     ),
                   ],
                 ),
               );
               if (action == 'discard' && ctx.mounted) {
-                Navigator.pop(ctx);
+                setLocal(() => forceAllowPop = true);
+                await Navigator.of(sheetCtx).maybePop();
               } else if (action == 'draft') {
-                final quote = {
-                  ...buildDraftInvoice(),
-                  'id': 'q_${DateTime.now().millisecondsSinceEpoch}',
-                  'status': 'quotation',
-                };
-                await _save(
-                  d.copyWith(quotations: [quote, ...d.quotations]),
-                  previousData: d,
-                );
-                if (ctx.mounted) Navigator.pop(ctx);
+                await saveAsDraft();
               }
             },
             child: SizedBox(
@@ -2006,14 +2956,17 @@ class _HomeShellState extends State<HomeShell> {
                           Row(
                             children: [
                               TextButton.icon(
-                                onPressed: () => _openManualItemDialog(
-                                  ctx,
-                                  (item) {
-                                    setLocal(() => draftItems.add(item));
-                                    triggerFlash(
-                                        setLocal, item['itemId'].toString());
-                                  },
-                                ),
+                                onPressed: sheetBusy
+                                    ? null
+                                    : () => _openManualItemDialog(
+                                          ctx,
+                                          (item) {
+                                            setLocal(
+                                                () => draftItems.add(item));
+                                            triggerFlash(ctx, setLocal,
+                                                item['itemId'].toString());
+                                          },
+                                        ),
                                 icon: const Icon(Icons.edit_note_rounded,
                                     size: 17, color: kSkyDark),
                                 label: const Text('Manual',
@@ -2253,7 +3206,7 @@ class _HomeShellState extends State<HomeShell> {
                                           size: 17, color: kSkyDark),
                                       onPressed: () => showGlassDialog(
                                         context: ctx,
-                                        builder: (_) => AlertDialog(
+                                        builder: (dialogCtx) => AlertDialog(
                                           title: Text(
                                             'Rate History: ${s['name']}',
                                           ),
@@ -2268,7 +3221,7 @@ class _HomeShellState extends State<HomeShell> {
                                           actions: [
                                             TextButton(
                                               onPressed: () =>
-                                                  Navigator.pop(ctx),
+                                                  Navigator.of(dialogCtx).pop(),
                                               child: const Text('Close'),
                                             ),
                                           ],
@@ -2279,7 +3232,7 @@ class _HomeShellState extends State<HomeShell> {
                                       color: kSkyPrimary, size: 20),
                                 ],
                               ),
-                              onTap: () => addDraft(setLocal, s),
+                              onTap: () => addDraft(ctx, setLocal, s),
                             );
                           },
                         ),
@@ -2420,31 +3373,10 @@ class _HomeShellState extends State<HomeShell> {
                             children: [
                               Expanded(
                                 child: OutlinedButton(
-                                  onPressed: draftItems.isEmpty
+                                  onPressed: (draftItems.isEmpty || sheetBusy)
                                       ? null
-                                      : () async {
-                                          final quote = {
-                                            ...buildDraftInvoice(),
-                                            'id':
-                                                'q_${DateTime.now().millisecondsSinceEpoch}',
-                                            'status': 'quotation',
-                                          };
-                                          await _save(
-                                            _withLog(
-                                              d.copyWith(quotations: [
-                                                quote,
-                                                ...d.quotations
-                                              ]),
-                                              'Saved Draft for ${partyObj['name']}',
-                                            ),
-                                            previousData: d,
-                                          );
-                                          CounterFeedback.billSaved();
-                                          if (context.mounted) {
-                                            Navigator.pop(context);
-                                          }
-                                        },
-                                  child: const Text('Draft'),
+                                      : saveAsDraft,
+                                  child: Text(sheetBusy ? '...' : 'Draft'),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -2455,7 +3387,7 @@ class _HomeShellState extends State<HomeShell> {
                                     backgroundColor: kSkyPrimary,
                                     foregroundColor: Colors.white,
                                   ),
-                                  onPressed: (draftItems.isEmpty || _saving)
+                                  onPressed: (draftItems.isEmpty || sheetBusy)
                                       ? null
                                       : () async {
                                           if (isFutureDate(selectedDate)) {
@@ -2477,6 +3409,7 @@ class _HomeShellState extends State<HomeShell> {
                                                           ?.toInt() ??
                                                       0) >
                                                   0)
+                                              .map((it) => JsonMap.from(it))
                                               .toList();
                                           if (cleanItems.isEmpty) {
                                             CounterFeedback.warningMedium();
@@ -2499,7 +3432,8 @@ class _HomeShellState extends State<HomeShell> {
                                             final proceedWalkIn =
                                                 await showGlassDialog<bool>(
                                               context: ctx,
-                                              builder: (_) => AlertDialog(
+                                              builder: (dialogCtx) =>
+                                                  AlertDialog(
                                                 title: const Text(
                                                     'Party Not in List'),
                                                 content: Text(
@@ -2508,14 +3442,14 @@ class _HomeShellState extends State<HomeShell> {
                                                 actions: [
                                                   TextButton(
                                                     onPressed: () =>
-                                                        Navigator.pop(
-                                                            ctx, false),
+                                                        Navigator.of(dialogCtx)
+                                                            .pop(false),
                                                     child: const Text('Cancel'),
                                                   ),
                                                   FilledButton(
                                                     onPressed: () =>
-                                                        Navigator.pop(
-                                                            ctx, true),
+                                                        Navigator.of(dialogCtx)
+                                                            .pop(true),
                                                     child: const Text(
                                                         'Create Bill'),
                                                   ),
@@ -2537,7 +3471,8 @@ class _HomeShellState extends State<HomeShell> {
                                             final proceed =
                                                 await showGlassDialog<bool>(
                                               context: ctx,
-                                              builder: (_) => AlertDialog(
+                                              builder: (dialogCtx) =>
+                                                  AlertDialog(
                                                 title: const Text(
                                                     '₹0 Rate Warning!'),
                                                 content: Text(
@@ -2546,15 +3481,15 @@ class _HomeShellState extends State<HomeShell> {
                                                 actions: [
                                                   TextButton(
                                                     onPressed: () =>
-                                                        Navigator.pop(
-                                                            ctx, false),
+                                                        Navigator.of(dialogCtx)
+                                                            .pop(false),
                                                     child: const Text(
                                                         'Check Again'),
                                                   ),
                                                   FilledButton(
                                                     onPressed: () =>
-                                                        Navigator.pop(
-                                                            ctx, true),
+                                                        Navigator.of(dialogCtx)
+                                                            .pop(true),
                                                     child: const Text(
                                                         'Save Anyway'),
                                                   ),
@@ -2563,6 +3498,8 @@ class _HomeShellState extends State<HomeShell> {
                                             );
                                             if (proceed != true) return;
                                           }
+
+                                          setLocal(() => sheetBusy = true);
 
                                           final cleanSum = cleanItems
                                               .fold<double>(
@@ -2576,7 +3513,8 @@ class _HomeShellState extends State<HomeShell> {
                                                   discount +
                                                   transport)
                                               .clamp(0.0, double.infinity);
-                                          final cleanTotal = _exact2(cleanBefore);
+                                          final cleanTotal =
+                                              _exact2(cleanBefore);
                                           const cleanRound = 0.0;
 
                                           final finalPartyId = effectiveWalkIn
@@ -2592,7 +3530,7 @@ class _HomeShellState extends State<HomeShell> {
                                               .millisecondsSinceEpoch;
                                           final billNo =
                                               'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}';
-                                          final inv = <String, dynamic>{
+                                          final JsonMap inv = {
                                             'id': 'inv_$nowMs',
                                             'createdAtMs': nowMs,
                                             'updatedAtMs': nowMs,
@@ -2612,32 +3550,15 @@ class _HomeShellState extends State<HomeShell> {
                                             'roundOff': cleanRound,
                                             'grandTotal': cleanTotal,
                                             'previousBalance': prevBalance,
-                                            'netPayable':
-                                                _exact2(cleanTotal + prevBalance),
+                                            'netPayable': _exact2(
+                                                cleanTotal + prevBalance),
                                           };
 
                                           final updatedStock =
-                                              d.stock.map((s) {
-                                            final sold = cleanItems.firstWhere(
-                                              (e) =>
-                                                  e['manual'] != true &&
-                                                  e['itemId'] == s['id'],
-                                              orElse: () => const {},
-                                            );
-                                            if (sold.isEmpty) return s;
-                                            final cur =
-                                                (s['qty'] as num?)?.toInt() ??
-                                                    0;
-                                            final used =
-                                                (sold['qty'] as num?)
-                                                        ?.toInt() ??
-                                                    0;
-                                            return {
-                                              ...s,
-                                              'qty':
-                                                  (cur - used).clamp(0, 999999),
-                                            };
-                                          }).toList();
+                                              _deductStockForInvoice(
+                                            d.stock,
+                                            inv,
+                                          );
 
                                           final updatedRates =
                                               Map<String, JsonMap>.from(
@@ -2664,12 +3585,22 @@ class _HomeShellState extends State<HomeShell> {
                                                     'updatedAtMs': nowMs,
                                                   }));
 
+                                          final updatedQuotes =
+                                              loadedDraftId == null
+                                                  ? d.quotations
+                                                  : d.quotations
+                                                      .where((e) =>
+                                                          e['id']?.toString() !=
+                                                          loadedDraftId)
+                                                      .toList();
+
                                           await _save(
                                             _withLog(
                                               d.copyWith(
                                                 stock: updatedStock,
                                                 parties: updatedParties,
                                                 invoices: [inv, ...d.invoices],
+                                                quotations: updatedQuotes,
                                                 partyLastRates: updatedRates,
                                                 nextInvoiceSeq:
                                                     d.nextInvoiceSeq + 1,
@@ -2679,20 +3610,22 @@ class _HomeShellState extends State<HomeShell> {
                                             previousData: d,
                                           );
                                           CounterFeedback.billSaved();
-                                          if (context.mounted) {
-                                            Navigator.pop(context);
-                                            await showBillSavedPop(
-                                                context, billNo);
-                                            if (context.mounted) {
-                                              await openInvoicePreviewDialog(
-                                                context,
-                                                inv,
-                                              );
-                                            }
+                                          newlySavedInvoice = inv;
+                                          if (ctx.mounted) {
+                                            setLocal(() {
+                                              sheetBusy = false;
+                                              forceAllowPop = true;
+                                            });
+                                            await Navigator.of(sheetCtx)
+                                                .maybePop();
                                           }
                                         },
                                   icon: const Icon(Icons.print_rounded),
-                                  label: const Text('Save & Print 2× A5'),
+                                  label: Text(
+                                    sheetBusy
+                                        ? 'Saving...'
+                                        : 'Save & Print 2× A5',
+                                  ),
                                 ),
                               ),
                             ],
@@ -2708,6 +3641,21 @@ class _HomeShellState extends State<HomeShell> {
         },
       ),
     );
+
+    partySearchCtrl.dispose();
+    biltyCtrl.dispose();
+    discCtrl.dispose();
+    transCtrl.dispose();
+    searchCtrl.dispose();
+
+    if (newlySavedInvoice != null && mounted && context.mounted) {
+      await Future.delayed(const Duration(milliseconds: 120));
+      if (!mounted || !context.mounted) return;
+      await showBillSavedPop(context, newlySavedInvoice!['billNo'].toString());
+      if (mounted && context.mounted) {
+        await openInvoicePreviewDialog(context, newlySavedInvoice!);
+      }
+    }
   }
 
   void _showClosingSheet(BuildContext context, BusinessData d) {
@@ -2748,17 +3696,29 @@ class _HomeShellState extends State<HomeShell> {
     showGlassSheet(
       context: context,
       isScrollControlled: true,
-      builder: (_) => Padding(
+      builder: (sheetCtx) => Padding(
         padding: const EdgeInsets.all(20),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'Daily Closing — $todayDisp',
-                style:
-                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Daily Closing — $todayDisp',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.of(sheetCtx).maybePop(),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               Text(
@@ -2868,7 +3828,7 @@ class _HomeShellState extends State<HomeShell> {
                 final useSubInv =
                     legacyCheck.subcollectionsMigrated || invSub.isNotEmpty;
 
-                final data = BusinessData.fromMap(
+                final baseData = BusinessData.fromMap(
                   rawDoc,
                   stockOverride: useSubStock ? stockSub : null,
                   invoicesOverride: useSubInv ? invSub : null,
@@ -2878,6 +3838,17 @@ class _HomeShellState extends State<HomeShell> {
                     (docSnap.data?.metadata.isFromCache ?? false) ||
                         (stockSnap.data?.metadata.isFromCache ?? false) ||
                         (invSnap.data?.metadata.isFromCache ?? false);
+                final hasPendingWrites =
+                    (docSnap.data?.metadata.hasPendingWrites ?? false) ||
+                        (stockSnap.data?.metadata.hasPendingWrites ?? false) ||
+                        (invSnap.data?.metadata.hasPendingWrites ?? false);
+                final effectivePending =
+                    _localPendingSync + (hasPendingWrites ? 1 : 0);
+
+                final data = baseData.copyWith(
+                  pendingSyncCount: effectivePending,
+                );
+
                 CounterFeedback.soundEnabled = !data.muteSound;
 
                 if (!SessionState.papaDirectSession &&
@@ -2967,8 +3938,9 @@ class _HomeShellState extends State<HomeShell> {
 
                 _syncAlerts(data);
 
-                Future<void> saveWithPrev(BusinessData next) =>
-                    _save(next, previousData: data);
+                Future<void> saveWithPrev(BusinessData next) async {
+                  await _save(next, previousData: data);
+                }
 
                 Future<void> cancelInvoice(JsonMap inv, String reason) async {
                   final okPin = await _verifyPinIfSet(context, data);
@@ -2997,20 +3969,24 @@ class _HomeShellState extends State<HomeShell> {
                   );
                 }
 
+                Future<void> editInvoiceWithPin(JsonMap oldInv) async {
+                  final okPin = await _verifyPinIfSet(context, data);
+                  if (okPin && context.mounted) {
+                    await _editInvoiceMultiDialog(context, data, oldInv);
+                  }
+                }
+
                 final pages = [
                   DashboardTab(
                     data: data,
                     onSave: saveWithPrev,
                     onBackupNow: () => _shareJsonBackup(data),
                     onCancelInvoice: cancelInvoice,
+                    onReopenInvoice: (inv) =>
+                        _reopenCancelledInvoice(context, data, inv),
                     onDeleteCancelled: (inv) =>
                         _permanentDeleteCancelled(context, data, inv),
-                    onEditInvoice: (oldInv) async {
-                      final okPin = await _verifyPinIfSet(context, data);
-                      if (okPin && context.mounted) {
-                        await _editInvoiceMultiDialog(context, data, oldInv);
-                      }
-                    },
+                    onEditInvoice: editInvoiceWithPin,
                     onOpenNewBill: () => _openCreateInvoiceSheet(context, data),
                     onOpenClosing: () => _showClosingSheet(context, data),
                     onGoTab: (i) => setState(() => _tab = i),
@@ -3024,12 +4000,25 @@ class _HomeShellState extends State<HomeShell> {
                     data: data,
                     onSave: saveWithPrev,
                     onCancelInvoice: cancelInvoice,
+                    onReopenInvoice: (inv) =>
+                        _reopenCancelledInvoice(context, data, inv),
+                    onEditInvoice: editInvoiceWithPin,
                     onDeleteCancelled: (inv) =>
                         _permanentDeleteCancelled(context, data, inv),
                     onUndo: (label, prev) => _toastUndo(label, prev, data),
                   ),
                   PaymentsTab(data: data, onSave: saveWithPrev),
                 ];
+
+                final syncLabel = _saving
+                    ? 'Syncing...'
+                    : (effectivePending > 0
+                        ? 'Pending ($effectivePending)'
+                        : (fromCache
+                            ? 'Offline Cache'
+                            : (data.lastSyncTime.isEmpty
+                                ? 'Cloud Synced'
+                                : 'Synced · ${data.lastSyncTime}')));
 
                 return Scaffold(
                   extendBodyBehindAppBar: true,
@@ -3101,12 +4090,15 @@ class _HomeShellState extends State<HomeShell> {
                                           ),
                                         ),
                                         Text(
-                                          '${widget.roleLabel} · ${data.stock.length} SKU · ${_saving ? 'Syncing...' : (fromCache ? 'Offline Cache' : 'Cloud Synced')}',
+                                          '${widget.roleLabel} · ${data.stock.length} SKU · $syncLabel',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
                                             fontSize: 10.5,
                                             color: _saving
                                                 ? kSkyDark
-                                                : (fromCache
+                                                : ((fromCache ||
+                                                        effectivePending > 0)
                                                     ? const Color(0xFFB45309)
                                                     : const Color(0xFF0F766E)),
                                             fontWeight: FontWeight.w600,
@@ -3114,6 +4106,21 @@ class _HomeShellState extends State<HomeShell> {
                                         ),
                                       ],
                                     ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Quotations / Drafts',
+                                    icon: Badge(
+                                      isLabelVisible:
+                                          data.quotations.isNotEmpty,
+                                      label: Text('${data.quotations.length}'),
+                                      child: const Icon(
+                                        Icons.request_quote_outlined,
+                                        size: 20,
+                                        color: kSkyDark,
+                                      ),
+                                    ),
+                                    onPressed: () =>
+                                        _showQuotationsSheet(context, data),
                                   ),
                                   IconButton(
                                     icon: Icon(
@@ -3175,12 +4182,10 @@ class _HomeShellState extends State<HomeShell> {
                   ),
                   floatingActionButton: BouncyTap(
                     borderRadius: BorderRadius.circular(18),
-                    onTap: _saving
-                        ? null
-                        : () {
-                            CounterFeedback.tapLight();
-                            _openCreateInvoiceSheet(context, data);
-                          },
+                    onTap: () {
+                      CounterFeedback.tapLight();
+                      _openCreateInvoiceSheet(context, data);
+                    },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 18,
