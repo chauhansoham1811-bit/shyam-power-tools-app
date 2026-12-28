@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -8,713 +7,158 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 import 'core.dart';
-import 'models.dart';
 
-List<List<JsonMap>> _chunkItemsSmart(List<JsonMap> items, int baseChunkSize) {
-  final hasLongNames = items.any((e) =>
-      ('${e['name'] ?? ''} ${e['hsn'] ?? ''} ${e['note'] ?? ''}').length > 34);
-  final effectiveSize =
-      hasLongNames ? math.max(10, baseChunkSize - 3) : baseChunkSize;
-  final out = <List<JsonMap>>[];
-  for (int i = 0; i < items.length; i += effectiveSize) {
-    out.add(items.sublist(i, math.min(i + effectiveSize, items.length)));
-  }
-  return out.isEmpty ? [<JsonMap>[]] : out;
+String _dispDate(String? raw) {
+  final s = (raw ?? '').trim();
+  final dt = DateTime.tryParse(s);
+  if (dt == null) return s.isEmpty ? '-' : s;
+  return DateFormat('dd-MM-yyyy').format(dt);
 }
 
-pw.Widget _invoiceSlip(
-  JsonMap inv,
-  List<JsonMap> slipItems, {
-  required int startIndex,
-  required int pageNo,
-  required int totalPages,
-  required bool showTotals,
-  required String copyTag,
-  required bool compact,
-}) {
-  final prevDue = (inv['previousBalance'] as num?)?.toDouble() ?? 0;
-  final discount = (inv['discount'] as num?)?.toDouble() ?? 0;
-  final transport = (inv['transport'] as num?)?.toDouble() ?? 0;
-  final roundOff = (inv['roundOff'] as num?)?.toDouble() ?? 0;
-  final billTotal = (inv['grandTotal'] as num?)?.toDouble() ?? 0;
-  final netPayable =
-      (inv['netPayable'] as num?)?.toDouble() ?? (billTotal + prevDue);
+Future<Uint8List> buildFullStockPdfBytes(List<JsonMap> stock) async {
+  final doc = pw.Document();
+  final todayDisp = DateFormat('dd-MM-yyyy HH:mm').format(DateTime.now());
+  final totalQty = stock.fold<int>(
+    0,
+    (s, e) => s + ((e['qty'] as num?)?.toInt() ?? 0),
+  );
+  final totalVal = stock.fold<double>(
+    0,
+    (s, e) {
+      final q = (e['qty'] as num?)?.toInt() ?? 0;
+      final r = (e['rate'] as num?)?.toDouble() ?? 0;
+      return s + (q * r);
+    },
+  );
 
-  final rawDate = inv['date']?.toString() ?? '';
-  final parsedDate = DateTime.tryParse(rawDate) ?? DateTime.now();
-  final dueDate = parsedDate.add(const Duration(days: 21));
-  final displayDate = DateFormat('dd-MM-yyyy').format(parsedDate);
-  final displayDueDate = DateFormat('dd-MM-yyyy').format(dueDate);
-  final topDate = DateFormat('dd MMM yyyy').format(parsedDate);
-  final billNo = inv['billNo']?.toString() ?? 'SPT-0001';
-  final cancelled = BusinessData.isCancelled(inv);
-  final isEstimate =
-      inv['docType'] == 'estimate' || inv['status'] == 'quotation';
+  final headerCellStyle = pw.TextStyle(
+    fontSize: 8.5,
+    fontWeight: pw.FontWeight.bold,
+  );
+  const cellStyle = pw.TextStyle(fontSize: 8);
 
-  final double titleSize = compact ? 14 : 24;
-  final double pad = compact ? 6 : 14;
-  final double cellPad = compact ? 1.6 : 4.5;
+  pw.Widget cell(String text, {pw.TextAlign align = pw.TextAlign.left, pw.TextStyle? style}) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      child: pw.Text(text, textAlign: align, style: style ?? cellStyle),
+    );
+  }
 
-  return pw.Container(
-    padding: pw.EdgeInsets.all(pad),
-    decoration: pw.BoxDecoration(
-      border: pw.Border.all(color: PdfColors.grey500, width: 0.7),
-    ),
-    child: pw.Stack(
+  final rows = <pw.TableRow>[
+    pw.TableRow(
+      repeat: true,
+      decoration: const pw.BoxDecoration(color: PdfColors.grey200),
       children: [
-        if (isEstimate)
-          pw.Positioned.fill(
-            child: pw.Center(
-              child: pw.Transform.rotate(
-                angle: -0.35,
-                child: pw.Text(
-                  'ESTIMATE / ROUGH BILL',
-                  style: pw.TextStyle(
-                    fontSize: compact ? 22 : 42,
-                    fontWeight: pw.FontWeight.bold,
-                    color: PdfColors.grey200,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
-                  children: [
-                    pw.Text(
-                      cancelled
-                          ? 'INVOICE (CANCELLED)'
-                          : (isEstimate
-                              ? 'ESTIMATE / QUOTATION'
-                              : 'TAX-FREE INVOICE'),
-                      style: pw.TextStyle(
-                          fontSize: titleSize, fontWeight: pw.FontWeight.bold),
-                    ),
-                    pw.Text(
-                      pageNo > 1
-                          ? '$copyTag  |  Continued Page $pageNo/$totalPages'
-                          : '$copyTag  |  Page $pageNo/$totalPages',
-                      style: pw.TextStyle(
-                          fontSize: compact ? 7.0 : 9,
-                          fontWeight: pw.FontWeight.bold,
-                          color: PdfColors.grey700),
-                    ),
-                  ],
-                ),
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.end,
-                  children: [
-                    pw.Text(topDate,
-                        style: pw.TextStyle(fontSize: compact ? 7.6 : 10)),
-                    pw.Text('Invoice No. $billNo',
-                        style: pw.TextStyle(
-                            fontSize: compact ? 7.6 : 10,
-                            fontStyle: pw.FontStyle.italic)),
-                  ],
-                ),
-              ],
-            ),
-            pw.SizedBox(height: compact ? 3 : 8),
-            pw.Row(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Expanded(
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(kFirmName,
-                          style: pw.TextStyle(
-                              fontSize: compact ? 7.8 : 10.5,
-                              fontWeight: pw.FontWeight.bold)),
-                      pw.Text('$kFirmAddress | $kFirmPhones',
-                          style: pw.TextStyle(fontSize: compact ? 6.8 : 8.8)),
-                    ],
-                  ),
-                ),
-                pw.SizedBox(width: 8),
-                pw.Expanded(
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.end,
-                    children: [
-                      pw.Text('Bill To: ${inv['partyName'] ?? ''}',
-                          style: pw.TextStyle(
-                              fontSize: compact ? 7.8 : 10,
-                              fontWeight: pw.FontWeight.bold)),
-                      pw.Text(
-                          'Date: $displayDate | Due: $displayDueDate${(inv['biltyNo']?.toString() ?? '').isNotEmpty ? ' | LR: ${inv['biltyNo']}' : ''}',
-                          style: pw.TextStyle(fontSize: compact ? 6.8 : 8.8)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            pw.SizedBox(height: compact ? 3 : 5),
-            pw.Container(
-              padding: pw.EdgeInsets.symmetric(vertical: cellPad),
-              decoration: const pw.BoxDecoration(
-                border: pw.Border(
-                  top: pw.BorderSide(color: PdfColors.black, width: 0.8),
-                  bottom: pw.BorderSide(color: PdfColors.black, width: 0.8),
-                ),
-              ),
-              child: pw.Row(
-                children: [
-                  pw.Expanded(
-                      flex: 5,
-                      child: pw.Text('DESCRIPTION',
-                          style: pw.TextStyle(
-                              fontSize: compact ? 7.0 : 9,
-                              fontWeight: pw.FontWeight.bold))),
-                  pw.Expanded(
-                      flex: 2,
-                      child: pw.Text('QTY',
-                          textAlign: pw.TextAlign.center,
-                          style: pw.TextStyle(
-                              fontSize: compact ? 7.0 : 9,
-                              fontWeight: pw.FontWeight.bold))),
-                  pw.Expanded(
-                      flex: 2,
-                      child: pw.Text('RATE',
-                          textAlign: pw.TextAlign.center,
-                          style: pw.TextStyle(
-                              fontSize: compact ? 7.0 : 9,
-                              fontWeight: pw.FontWeight.bold))),
-                  pw.Expanded(
-                      flex: 2,
-                      child: pw.Text('AMOUNT',
-                          textAlign: pw.TextAlign.right,
-                          style: pw.TextStyle(
-                              fontSize: compact ? 7.0 : 9,
-                              fontWeight: pw.FontWeight.bold))),
-                ],
-              ),
-            ),
-            ...slipItems.asMap().entries.map((entry) {
-              final idx = startIndex + entry.key + 1;
-              final e = entry.value;
-              final hsn =
-                  (e['hsn']?.toString() ?? '').isEmpty ? '' : ' [${e['hsn']}]';
-              final note = (e['note']?.toString() ?? '').isEmpty
-                  ? ''
-                  : ' (${e['note']})';
-              return pw.Padding(
-                padding: pw.EdgeInsets.symmetric(vertical: cellPad),
-                child: pw.Row(
-                  children: [
-                    pw.Expanded(
-                        flex: 5,
-                        child: pw.Text('$idx. ${e['name'] ?? ''}$hsn$note',
-                            maxLines: 1,
-                            style:
-                                pw.TextStyle(fontSize: compact ? 7.0 : 9.0))),
-                    pw.Expanded(
-                        flex: 2,
-                        child: pw.Text('${e['qty']}',
-                            textAlign: pw.TextAlign.center,
-                            style:
-                                pw.TextStyle(fontSize: compact ? 7.0 : 9.0))),
-                    pw.Expanded(
-                        flex: 2,
-                        child: pw.Text(fmtPdfRs((e['rate'] as num?) ?? 0),
-                            textAlign: pw.TextAlign.center,
-                            style:
-                                pw.TextStyle(fontSize: compact ? 7.0 : 9.0))),
-                    pw.Expanded(
-                        flex: 2,
-                        child: pw.Text(fmtPdfRs((e['amount'] as num?) ?? 0),
-                            textAlign: pw.TextAlign.right,
-                            style:
-                                pw.TextStyle(fontSize: compact ? 7.0 : 9.0))),
-                  ],
-                ),
-              );
-            }),
-            if (showTotals) ...[
-              pw.Divider(color: PdfColors.black, thickness: 0.8),
-              pw.Row(
-                crossAxisAlignment: pw.CrossAxisAlignment.end,
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  pw.Container(
-                    width: compact ? 130 : 170,
-                    padding: const pw.EdgeInsets.all(4),
-                    decoration: pw.BoxDecoration(
-                      border:
-                          pw.Border.all(color: PdfColors.grey400, width: 0.5),
-                    ),
-                    child: pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.start,
-                      children: [
-                        pw.Text('For $kFirmName',
-                            style: pw.TextStyle(
-                                fontSize: compact ? 6.5 : 8,
-                                fontWeight: pw.FontWeight.bold)),
-                        pw.SizedBox(height: compact ? 14 : 24),
-                        pw.Text('Authorised Sign & Stamp',
-                            style: pw.TextStyle(
-                                fontSize: compact ? 6.0 : 7.5,
-                                color: PdfColors.grey700)),
-                      ],
-                    ),
-                  ),
-                  pw.SizedBox(
-                    width: compact ? 175 : 225,
-                    child: pw.Column(
-                      children: [
-                        if (discount > 0)
-                          pw.Row(
-                            mainAxisAlignment:
-                                pw.MainAxisAlignment.spaceBetween,
-                            children: [
-                              pw.Text('DISCOUNT',
-                                  style: pw.TextStyle(
-                                      fontSize: compact ? 7.0 : 9)),
-                              pw.Text('-${fmtPdfRs(discount)}',
-                                  style: pw.TextStyle(
-                                      fontSize: compact ? 7.0 : 9)),
-                            ],
-                          ),
-                        if (transport > 0)
-                          pw.Row(
-                            mainAxisAlignment:
-                                pw.MainAxisAlignment.spaceBetween,
-                            children: [
-                              pw.Text('TRANSPORT',
-                                  style: pw.TextStyle(
-                                      fontSize: compact ? 7.0 : 9)),
-                              pw.Text(fmtPdfRs(transport),
-                                  style: pw.TextStyle(
-                                      fontSize: compact ? 7.0 : 9)),
-                            ],
-                          ),
-                        if (roundOff != 0)
-                          pw.Row(
-                            mainAxisAlignment:
-                                pw.MainAxisAlignment.spaceBetween,
-                            children: [
-                              pw.Text('ROUND OFF',
-                                  style: pw.TextStyle(
-                                      fontSize: compact ? 7.0 : 9)),
-                              pw.Text(fmtPdfRs(roundOff),
-                                  style: pw.TextStyle(
-                                      fontSize: compact ? 7.0 : 9)),
-                            ],
-                          ),
-                        pw.Row(
-                          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                          children: [
-                            pw.Text('BILL TOTAL',
-                                style: pw.TextStyle(
-                                    fontSize: compact ? 7.6 : 10,
-                                    fontWeight: pw.FontWeight.bold)),
-                            pw.Text(fmtPdfRs(billTotal),
-                                style: pw.TextStyle(
-                                    fontSize: compact ? 7.6 : 10,
-                                    fontWeight: pw.FontWeight.bold)),
-                          ],
-                        ),
-                        if (prevDue > 0) ...[
-                          pw.Row(
-                            mainAxisAlignment:
-                                pw.MainAxisAlignment.spaceBetween,
-                            children: [
-                              pw.Text('PREVIOUS DUE',
-                                  style: pw.TextStyle(
-                                      fontSize: compact ? 7.0 : 9)),
-                              pw.Text(fmtPdfRs(prevDue),
-                                  style: pw.TextStyle(
-                                      fontSize: compact ? 7.0 : 9)),
-                            ],
-                          ),
-                          pw.Row(
-                            mainAxisAlignment:
-                                pw.MainAxisAlignment.spaceBetween,
-                            children: [
-                              pw.Text('NET PAYABLE',
-                                  style: pw.TextStyle(
-                                      fontSize: compact ? 8.0 : 10.5,
-                                      fontWeight: pw.FontWeight.bold)),
-                              pw.Text(fmtPdfRs(netPayable),
-                                  style: pw.TextStyle(
-                                      fontSize: compact ? 8.0 : 10.5,
-                                      fontWeight: pw.FontWeight.bold)),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ] else
-              pw.Align(
-                alignment: pw.Alignment.centerRight,
-                child: pw.Text('Continued on next page...',
-                    style: pw.TextStyle(
-                        fontSize: compact ? 7.0 : 8.5,
-                        fontStyle: pw.FontStyle.italic,
-                        color: PdfColors.grey700)),
-              ),
-          ],
-        ),
+        cell('#', align: pw.TextAlign.center, style: headerCellStyle),
+        cell('Item Name', style: headerCellStyle),
+        cell('Category', style: headerCellStyle),
+        cell('HSN', style: headerCellStyle),
+        cell('Qty', align: pw.TextAlign.right, style: headerCellStyle),
+        cell('Rate', align: pw.TextAlign.right, style: headerCellStyle),
+        cell('Value', align: pw.TextAlign.right, style: headerCellStyle),
       ],
     ),
-  );
-}
+  ];
 
-Future<Uint8List> buildInvoicePdfBytes(
-  JsonMap inv, {
-  PrintFormat format = PrintFormat.a4Duplicate,
-}) async {
-  final doc = pw.Document();
-  final allItems = ((inv['items'] as List?) ?? const [])
-      .map((e) => JsonMap.from(e as Map))
-      .toList();
-
-  if (format == PrintFormat.a4Duplicate) {
-    final chunks = _chunkItemsSmart(allItems, 16);
-    int startIdx = 0;
-    for (int i = 0; i < chunks.length; i++) {
-      final chunk = chunks[i];
-      final currentStart = startIdx;
-      final isLast = i == chunks.length - 1;
-      doc.addPage(
-        pw.Page(
-          pageFormat: PdfPageFormat.a4,
-          margin: const pw.EdgeInsets.all(12),
-          build: (_) => pw.Column(
-            children: [
-              pw.Expanded(
-                child: _invoiceSlip(
-                  inv,
-                  chunk,
-                  startIndex: currentStart,
-                  pageNo: i + 1,
-                  totalPages: chunks.length,
-                  showTotals: isLast,
-                  copyTag: 'ORIGINAL FOR OFFICE (A5)',
-                  compact: true,
-                ),
-              ),
-              pw.Padding(
-                padding: const pw.EdgeInsets.symmetric(vertical: 4),
-                child: pw.Text(
-                  '- - - - - - - - - - - - - - - CUT HERE (2× A5 ON A4) - - - - - - - - - - - - - - -',
-                  style: const pw.TextStyle(
-                      fontSize: 7.2, color: PdfColors.grey600),
-                ),
-              ),
-              pw.Expanded(
-                child: _invoiceSlip(
-                  inv,
-                  chunk,
-                  startIndex: currentStart,
-                  pageNo: i + 1,
-                  totalPages: chunks.length,
-                  showTotals: isLast,
-                  copyTag: 'DUPLICATE FOR PARTY (A5)',
-                  compact: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      startIdx += chunk.length;
-    }
-  } else {
-    final compact = format == PrintFormat.thermal80 || format == PrintFormat.a5;
-    final baseSize = format == PrintFormat.thermal80
-        ? 22
-        : (format == PrintFormat.a5 ? 20 : 32);
-    final chunks = _chunkItemsSmart(allItems, baseSize);
-    int startIdx = 0;
-    for (int i = 0; i < chunks.length; i++) {
-      final chunk = chunks[i];
-      final currentStart = startIdx;
-      final isLast = i == chunks.length - 1;
-      doc.addPage(
-        pw.Page(
-          pageFormat: format.pageFormat,
-          margin: pw.EdgeInsets.all(format == PrintFormat.thermal80 ? 8 : 20),
-          build: (_) => _invoiceSlip(
-            inv,
-            chunk,
-            startIndex: currentStart,
-            pageNo: i + 1,
-            totalPages: chunks.length,
-            showTotals: isLast,
-            copyTag:
-                format == PrintFormat.thermal80 ? 'THERMAL COPY' : 'ORIGINAL',
-            compact: compact,
-          ),
-        ),
-      );
-      startIdx += chunk.length;
-    }
-  }
-  return doc.save();
-}
-
-Future<void> openInvoicePreviewDialog(BuildContext context, JsonMap inv) async {
-  PrintFormat selected = PrintFormat.a4Duplicate;
-  await showGlassSheet(
-    context: context,
-    isScrollControlled: true,
-    builder: (_) => StatefulBuilder(
-      builder: (ctx, setLocal) => SizedBox(
-        height: MediaQuery.of(ctx).size.height * 0.88,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<PrintFormat>(
-                      value: selected,
-                      decoration: const InputDecoration(
-                        labelText: 'Print Format',
-                        isDense: true,
-                      ),
-                      items: PrintFormat.values
-                          .map((f) => DropdownMenuItem(
-                                value: f,
-                                child: Text(f.label),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setLocal(() => selected = v);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  IconButton.filled(
-                    style: IconButton.styleFrom(backgroundColor: kSkyPrimary),
-                    icon: const Icon(Icons.share, color: Colors.white),
-                    tooltip: 'Share PDF',
-                    onPressed: () async {
-                      CounterFeedback.tapLight();
-                      final bytes =
-                          await buildInvoicePdfBytes(inv, format: selected);
-                      await Printing.sharePdf(
-                          bytes: bytes, filename: '${inv['billNo']}.pdf');
-                    },
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: PdfPreview(
-                key: ValueKey(selected),
-                build: (_) => buildInvoicePdfBytes(inv, format: selected),
-                canChangePageFormat: false,
-                canChangeOrientation: false,
-                canDebug: false,
-                allowPrinting: true,
-                allowSharing: true,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-Future<Uint8List> buildStockPdfBytes(
-  List<JsonMap> stock,
-  String titleLabel,
-) async {
-  final doc = pw.Document();
-  final now = DateTime.now();
-  final dateDisp = DateFormat('dd-MM-yyyy').format(now);
-  final timeDisp = DateFormat('hh:mm a').format(now);
-  final totalQty =
-      stock.fold<int>(0, (s, item) => s + ((item['qty'] as num?)?.toInt() ?? 0));
-  final totalValue = stock.fold<double>(
-    0,
-    (sum, s) =>
-        sum +
-        (((s['qty'] as num?)?.toInt() ?? 0) *
-            ((s['rate'] as num?)?.toDouble() ?? 0)),
-  );
-
-  final rows = stock.asMap().entries.map((entry) {
-    final idx = entry.key + 1;
-    final s = entry.value;
+  for (int i = 0; i < stock.length; i++) {
+    final s = stock[i];
     final qty = (s['qty'] as num?)?.toInt() ?? 0;
     final rate = (s['rate'] as num?)?.toDouble() ?? 0;
-    return [
-      '$idx',
-      '${s['name'] ?? ''}',
-      '${s['hsn'] ?? '-'}',
-      '${s['category'] ?? 'Tools'}',
-      '$qty',
-      fmtPdfRs(rate),
-      fmtPdfRs(qty * rate),
-    ];
-  }).toList();
-
-  doc.addPage(
-    pw.MultiPage(
-      maxPages: 200,
-      pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.all(18),
-      header: (ctx) => pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
+    final val = qty * rate;
+    rows.add(
+      pw.TableRow(
         children: [
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              pw.Text('$kFirmName — Stock Report ($titleLabel)',
-                  style: pw.TextStyle(
-                      fontSize: 14, fontWeight: pw.FontWeight.bold)),
-              pw.Text('Page ${ctx.pageNumber} / ${ctx.pagesCount}',
-                  style: const pw.TextStyle(
-                      fontSize: 9, color: PdfColors.grey700)),
-            ],
-          ),
-          pw.SizedBox(height: 2),
-          pw.Text(
-            'Date: $dateDisp ($timeDisp) | Total SKUs: ${stock.length} | Total Qty: $totalQty | Stock Value: ${fmtPdfRs(totalValue)}',
-            style: const pw.TextStyle(fontSize: 8.8, color: PdfColors.grey800),
-          ),
-          pw.Divider(thickness: 0.7),
+          cell('${i + 1}', align: pw.TextAlign.center),
+          cell(s['name']?.toString() ?? '-'),
+          cell(s['category']?.toString() ?? 'Tools'),
+          cell((s['hsn']?.toString().isNotEmpty ?? false)
+              ? s['hsn'].toString()
+              : '-'),
+          cell('$qty', align: pw.TextAlign.right),
+          cell(fmtPdfRs(rate), align: pw.TextAlign.right),
+          cell(fmtPdfRs(val), align: pw.TextAlign.right),
         ],
       ),
-      build: (_) => [
-        pw.TableHelper.fromTextArray(
-          headers: ['#', 'Item Name', 'Code/HSN', 'Category', 'Qty', 'Rate', 'Value'],
-          data: rows,
-          cellStyle: const pw.TextStyle(fontSize: 7.8),
-          headerStyle:
-              pw.TextStyle(fontSize: 8.2, fontWeight: pw.FontWeight.bold),
-          headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
-          cellAlignments: {
-            0: pw.Alignment.center,
-            4: pw.Alignment.center,
-            5: pw.Alignment.centerRight,
-            6: pw.Alignment.centerRight,
-          },
-        ),
-      ],
-    ),
-  );
-  return doc.save();
-}
-
-Future<Uint8List> buildPartyLedgerPdfBytes(
-  JsonMap party,
-  List<JsonMap> bills,
-  List<JsonMap> payments,
-  List<JsonMap> returns,
-  double balance, {
-  String rangeLabel = 'FY 2026-27 (01-04-2026 to 31-03-2027)',
-  DateTime? startDate,
-  DateTime? endDate,
-}) async {
-  bool inRange(dynamic rawDate) {
-    if (startDate == null || endDate == null) return true;
-    final d = DateTime.tryParse(rawDate?.toString() ?? '');
-    if (d == null) return false;
-    return !d.isBefore(startDate) && !d.isAfter(endDate);
-  }
-
-  final doc = pw.Document();
-  final rows = <List<String>>[];
-  double debitTotal = 0;
-  double creditTotal = 0;
-  final opening = (party['openingBalance'] as num?)?.toDouble() ?? 0;
-  final generatedOn = DateFormat('dd-MM-yyyy hh:mm a').format(DateTime.now());
-
-  for (final b in bills.where((x) => inRange(x['date']))) {
-    final cancelled = BusinessData.isCancelled(b);
-    final amt = cancelled ? 0.0 : ((b['grandTotal'] as num?)?.toDouble() ?? 0);
-    debitTotal += amt;
-    rows.add([
-      '${b['date']}',
-      'Invoice ${b['billNo']}${cancelled ? ' [CANCELLED]' : ''} (LR: ${b['biltyNo'] ?? '-'})',
-      fmtPdfRs(amt),
-      '-',
-    ]);
-  }
-  for (final p in payments.where((x) => inRange(x['date']))) {
-    final amt = (p['amount'] as num?)?.toDouble() ?? 0;
-    creditTotal += amt;
-    rows.add([
-      '${p['date']}',
-      'Payment ${p['note'] ?? ''} ${p['allocNote'] ?? ''}'.trim(),
-      '-',
-      fmtPdfRs(amt),
-    ]);
-  }
-  for (final cn in returns.where((x) => inRange(x['date']))) {
-    final amt = (cn['amount'] as num?)?.toDouble() ?? 0;
-    creditTotal += amt;
-    rows.add([
-      '${cn['date']}',
-      'Credit Note ${cn['reason'] ?? ''}',
-      '-',
-      fmtPdfRs(amt),
-    ]);
+    );
   }
 
   doc.addPage(
     pw.MultiPage(
-      maxPages: 100,
       pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.all(20),
-      header: (ctx) => pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
+      footer: (ctx) => pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              pw.Text('$kFirmName — Party Ledger ($rangeLabel)',
-                  style: pw.TextStyle(
-                      fontSize: 13.5, fontWeight: pw.FontWeight.bold)),
-              pw.Text('Page ${ctx.pageNumber}/${ctx.pagesCount}',
-                  style: const pw.TextStyle(fontSize: 8.5)),
-            ],
-          ),
-          pw.Text(
-            'Party: ${party['name']} | Phone: ${party['phone'] ?? '-'} | Statement Date: $generatedOn',
-            style: const pw.TextStyle(fontSize: 9),
-          ),
-          pw.Text(
-            'Opening: ${fmtPdfRs(opening)} | Total Debit: ${fmtPdfRs(debitTotal)} | Total Credit: ${fmtPdfRs(creditTotal)}',
-            style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
-          ),
-          pw.Divider(thickness: 0.7),
+          pw.Text('$kFirmName · Stock Register',
+              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+          pw.Text('Page ${ctx.pageNumber} of ${ctx.pagesCount}',
+              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
         ],
       ),
       build: (_) => [
-        pw.TableHelper.fromTextArray(
-          headers: ['Date', 'Particulars', 'Debit', 'Credit'],
-          data: rows,
-          cellStyle: const pw.TextStyle(fontSize: 8.5),
-          headerStyle:
-              pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
-          headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  kFirmName,
+                  style: pw.TextStyle(
+                    fontSize: 16,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.Text(kFirmAddress, style: const pw.TextStyle(fontSize: 9)),
+                pw.Text('Ph: $kFirmPhones',
+                    style: const pw.TextStyle(fontSize: 9)),
+              ],
+            ),
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Text(
+                  'COMPLETE STOCK LIST',
+                  style: pw.TextStyle(
+                    fontSize: 12,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.Text('Date: $todayDisp',
+                    style: const pw.TextStyle(fontSize: 9)),
+                pw.Text(
+                  'SKUs: ${stock.length} | Total Qty: $totalQty',
+                  style: pw.TextStyle(
+                      fontSize: 9, fontWeight: pw.FontWeight.bold),
+                ),
+                pw.Text(
+                  'Total Stock Value: ${fmtPdfRs(totalVal)}',
+                  style: pw.TextStyle(
+                      fontSize: 9, fontWeight: pw.FontWeight.bold),
+                ),
+              ],
+            ),
+          ],
         ),
-        pw.SizedBox(height: 12),
-        pw.Align(
-          alignment: pw.Alignment.centerRight,
-          child: pw.Text('Closing Balance: ${fmtPdfRs(balance)}',
-              style:
-                  pw.TextStyle(fontSize: 13.5, fontWeight: pw.FontWeight.bold)),
+        pw.SizedBox(height: 8),
+        pw.Table(
+          border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
+          columnWidths: const {
+            0: pw.FixedColumnWidth(26),
+            1: pw.FlexColumnWidth(3.2),
+            2: pw.FlexColumnWidth(1.4),
+            3: pw.FlexColumnWidth(1.1),
+            4: pw.FixedColumnWidth(38),
+            5: pw.FixedColumnWidth(66),
+            6: pw.FixedColumnWidth(74),
+          },
+          children: rows,
         ),
       ],
     ),
   );
+
   return doc.save();
 }
 
@@ -730,105 +174,623 @@ Future<Uint8List> buildClosingSummaryPdfBytes({
   required double monthCollected,
   required double totalPendingReceivable,
 }) async {
-  final parsed = parseStrictIsoDate(closingDateIso) ?? DateTime.now();
-  final dispDate = DateFormat('dd-MM-yyyy (EEEE)').format(parsed);
-  final generatedStamp = DateFormat('dd-MM-yyyy hh:mm a').format(DateTime.now());
   final doc = pw.Document();
+  final dateDisp = _dispDate(closingDateIso);
+  final genTime = DateFormat('dd-MM-yyyy HH:mm').format(DateTime.now());
+
+  pw.Widget row(String k, String v, {bool bold = false}) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+        child: pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Text(
+              k,
+              style: pw.TextStyle(
+                fontSize: 11,
+                fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+              ),
+            ),
+            pw.Text(
+              v,
+              style: pw.TextStyle(
+                fontSize: 11,
+                fontWeight: pw.FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+      );
 
   doc.addPage(
     pw.Page(
       pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.all(26),
+      margin: const pw.EdgeInsets.all(28),
       build: (_) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: [
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(kFirmName,
-                      style: pw.TextStyle(
-                          fontSize: 20, fontWeight: pw.FontWeight.bold)),
-                  pw.Text('$kFirmAddress | $kFirmPhones',
-                      style: const pw.TextStyle(fontSize: 9.5)),
-                ],
-              ),
-              pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.end,
-                children: [
-                  pw.Text('DAILY CLOSING REPORT',
-                      style: pw.TextStyle(
-                          fontSize: 12, fontWeight: pw.FontWeight.bold)),
-                  pw.Text('Closing Date: $dispDate',
-                      style: pw.TextStyle(
-                          fontSize: 10, fontWeight: pw.FontWeight.bold)),
-                  pw.Text('Generated: $generatedStamp IST',
-                      style: const pw.TextStyle(
-                          fontSize: 8.5, color: PdfColors.grey700)),
-                ],
-              ),
-            ],
+          pw.Text(
+            kFirmName,
+            style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold),
           ),
-          pw.Divider(thickness: 1.2),
-          pw.SizedBox(height: 12),
-          pw.Text('Daily Summary ($dispDate)',
-              style:
-                  pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
-          pw.SizedBox(height: 6),
-          pw.TableHelper.fromTextArray(
-            headers: ['Metric', 'Value'],
-            data: [
-              ['Closing Date', '$dispDate ($closingDateIso)'],
-              ['Active Bills Created Today', '$todayBillsCount'],
-              ['Today Total Sales', fmtPdfRs(todaySales)],
-              ['Today Total Collections', fmtPdfRs(todayPaid)],
-            ],
-            headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
-            headerStyle:
-                pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
-            cellStyle: const pw.TextStyle(fontSize: 10),
+          pw.Text('$kFirmAddress · Ph: $kFirmPhones',
+              style: const pw.TextStyle(fontSize: 10)),
+          pw.Divider(),
+          pw.SizedBox(height: 8),
+          pw.Text(
+            'DAILY & MONTHLY CLOSING SUMMARY',
+            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
           ),
-          pw.SizedBox(height: 18),
-          pw.Text('Monthly Summary ($monthKey)',
-              style:
-                  pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
-          pw.SizedBox(height: 6),
-          pw.TableHelper.fromTextArray(
-            headers: ['Metric', 'Value'],
-            data: [
-              ['Month Period', monthKey],
-              [
-                'Total Bills in Month',
-                '$monthBillsCount (Cancelled: $monthCancelledCount)'
+          pw.Text('Closing Date: $dateDisp | Generated: $genTime',
+              style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700)),
+          pw.SizedBox(height: 14),
+          pw.Container(
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: PdfColors.grey400),
+              borderRadius: pw.BorderRadius.circular(6),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [
+                pw.Container(
+                  color: PdfColors.grey200,
+                  padding: const pw.EdgeInsets.all(8),
+                  child: pw.Text(
+                    'TODAY ($dateDisp)',
+                    style: pw.TextStyle(
+                        fontSize: 11, fontWeight: pw.FontWeight.bold),
+                  ),
+                ),
+                row('Active Bills Created', '$todayBillsCount'),
+                pw.Divider(height: 1, color: PdfColors.grey300),
+                row('Today Net Sales', fmtPdfRs(todaySales), bold: true),
+                pw.Divider(height: 1, color: PdfColors.grey300),
+                row('Today Collection Received', fmtPdfRs(todayPaid),
+                    bold: true),
               ],
-              ['Month Net Sales (After Credit Notes)', fmtPdfRs(monthNetSales)],
-              ['Month Total Collections', fmtPdfRs(monthCollected)],
-              ['Total Pending Market Receivable', fmtPdfRs(totalPendingReceivable)],
-            ],
-            headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
-            headerStyle:
-                pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
-            cellStyle: const pw.TextStyle(fontSize: 10),
+            ),
           ),
-          pw.Spacer(),
-          pw.Divider(thickness: 0.6),
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              pw.Text('Printed from $kFirmName App',
-                  style: const pw.TextStyle(
-                      fontSize: 8.5, color: PdfColors.grey700)),
-              pw.Text('Authorised Signature',
-                  style: pw.TextStyle(
-                      fontSize: 9, fontWeight: pw.FontWeight.bold)),
-            ],
+          pw.SizedBox(height: 14),
+          pw.Container(
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: PdfColors.grey400),
+              borderRadius: pw.BorderRadius.circular(6),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [
+                pw.Container(
+                  color: PdfColors.grey200,
+                  padding: const pw.EdgeInsets.all(8),
+                  child: pw.Text(
+                    'MONTHLY OVERVIEW ($monthKey)',
+                    style: pw.TextStyle(
+                        fontSize: 11, fontWeight: pw.FontWeight.bold),
+                  ),
+                ),
+                row('Total Bills (Cancelled)',
+                    '$monthBillsCount ($monthCancelledCount cancelled)'),
+                pw.Divider(height: 1, color: PdfColors.grey300),
+                row('Month Net Sales', fmtPdfRs(monthNetSales), bold: true),
+                pw.Divider(height: 1, color: PdfColors.grey300),
+                row('Month Collection', fmtPdfRs(monthCollected), bold: true),
+                pw.Divider(height: 1, color: PdfColors.grey300),
+                row('Total Market Pending Due',
+                    fmtPdfRs(totalPendingReceivable),
+                    bold: true),
+              ],
+            ),
           ),
         ],
       ),
     ),
   );
+
   return doc.save();
+}
+
+pw.Widget _buildInvoiceCopyBlock({
+  required JsonMap inv,
+  required String copyTag,
+  required bool compact,
+}) {
+  final items = ((inv['items'] as List?) ?? const [])
+      .map((e) => JsonMap.from(e as Map))
+      .toList();
+  final isEstimate = inv['docType'] == 'estimate';
+  final isCancelled = inv['status'] == 'cancelled';
+  final billNo = inv['billNo']?.toString() ?? '-';
+  final dateDisp = _dispDate(inv['date']?.toString());
+  final partyName = inv['partyName']?.toString() ?? 'Cash Customer';
+  final partyPhone = inv['partyPhone']?.toString() ?? '';
+  final biltyNo = inv['biltyNo']?.toString() ?? '';
+  final discount = (inv['discount'] as num?)?.toDouble() ?? 0;
+  final transport = (inv['transport'] as num?)?.toDouble() ?? 0;
+  final grandTotal = (inv['grandTotal'] as num?)?.toDouble() ?? 0;
+  final prevBal = (inv['previousBalance'] as num?)?.toDouble() ?? 0;
+  final netPayable = (inv['netPayable'] as num?)?.toDouble() ?? grandTotal;
+  final rawSum = items.fold<double>(
+    0,
+    (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0),
+  );
+
+  final fs = compact ? 7.5 : 9.0;
+  final titleFs = compact ? 12.5 : 15.0;
+
+  pw.Widget cell(String t,
+      {pw.TextAlign align = pw.TextAlign.left, bool bold = false}) {
+    return pw.Padding(
+      padding: pw.EdgeInsets.symmetric(
+        horizontal: compact ? 3 : 5,
+        vertical: compact ? 2 : 3.5,
+      ),
+      child: pw.Text(
+        t,
+        textAlign: align,
+        style: pw.TextStyle(
+          fontSize: fs,
+          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+        ),
+      ),
+    );
+  }
+
+  return pw.Container(
+    padding: pw.EdgeInsets.all(compact ? 8 : 12),
+    decoration: pw.BoxDecoration(
+      border: pw.Border.all(color: PdfColors.grey500, width: 0.7),
+    ),
+    child: pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      mainAxisSize: pw.MainAxisSize.min,
+      children: [
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  kFirmName,
+                  style: pw.TextStyle(
+                    fontSize: titleFs,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.Text(kFirmAddress, style: pw.TextStyle(fontSize: fs)),
+                pw.Text('Ph: $kFirmPhones', style: pw.TextStyle(fontSize: fs)),
+              ],
+            ),
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Text(
+                  isEstimate ? 'ESTIMATE / ROUGH' : 'INVOICE',
+                  style: pw.TextStyle(
+                    fontSize: compact ? 9.5 : 11.5,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                pw.Text(
+                  copyTag,
+                  style: pw.TextStyle(
+                    fontSize: fs - 0.5,
+                    color: PdfColors.grey700,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+                if (isCancelled)
+                  pw.Text(
+                    '[CANCELLED]',
+                    style: pw.TextStyle(
+                      fontSize: fs,
+                      color: PdfColors.red,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+        pw.Divider(height: compact ? 6 : 10, thickness: 0.6),
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Expanded(
+              child: pw.Text(
+                'Party: $partyName${partyPhone.isNotEmpty ? ' ($partyPhone)' : ''}',
+                style:
+                    pw.TextStyle(fontSize: fs, fontWeight: pw.FontWeight.bold),
+              ),
+            ),
+            pw.Text(
+              'Bill: $billNo | Date: $dateDisp${biltyNo.isNotEmpty ? ' | LR: $biltyNo' : ''}',
+              style: pw.TextStyle(fontSize: fs, fontWeight: pw.FontWeight.bold),
+            ),
+          ],
+        ),
+        pw.SizedBox(height: compact ? 4 : 7),
+        pw.Table(
+          border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
+          columnWidths: const {
+            0: pw.FixedColumnWidth(20),
+            1: pw.FlexColumnWidth(3.5),
+            2: pw.FixedColumnWidth(30),
+            3: pw.FixedColumnWidth(58),
+            4: pw.FixedColumnWidth(66),
+          },
+          children: [
+            pw.TableRow(
+              decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+              children: [
+                cell('#', align: pw.TextAlign.center, bold: true),
+                cell('Item Description', bold: true),
+                cell('Qty', align: pw.TextAlign.right, bold: true),
+                cell('Rate', align: pw.TextAlign.right, bold: true),
+                cell('Amount', align: pw.TextAlign.right, bold: true),
+              ],
+            ),
+            ...items.asMap().entries.map((entry) {
+              final idx = entry.key + 1;
+              final it = entry.value;
+              final name = it['name']?.toString() ?? '-';
+              final hsn = it['hsn']?.toString() ?? '';
+              final note = it['note']?.toString() ?? '';
+              final desc = StringBuffer(name);
+              if (hsn.isNotEmpty) desc.write(' [$hsn]');
+              if (note.isNotEmpty) desc.write(' ($note)');
+              final qty = (it['qty'] as num?)?.toInt() ?? 0;
+              final rate = (it['rate'] as num?)?.toDouble() ?? 0;
+              final amt = (it['amount'] as num?)?.toDouble() ?? 0;
+              return pw.TableRow(
+                children: [
+                  cell('$idx', align: pw.TextAlign.center),
+                  cell(desc.toString()),
+                  cell('$qty', align: pw.TextAlign.right),
+                  cell(fmtPdfRs(rate), align: pw.TextAlign.right),
+                  cell(fmtPdfRs(amt), align: pw.TextAlign.right),
+                ],
+              );
+            }),
+          ],
+        ),
+        pw.SizedBox(height: compact ? 4 : 7),
+        pw.Row(
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: pw.CrossAxisAlignment.end,
+          children: [
+            pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  'Terms: 21-Day Payment Cycle · Subject to Surat Jurisdiction',
+                  style: pw.TextStyle(
+                      fontSize: fs - 1, color: PdfColors.grey700),
+                ),
+                pw.SizedBox(height: compact ? 10 : 18),
+                pw.Text(
+                  'For, $kFirmName',
+                  style: pw.TextStyle(
+                      fontSize: fs, fontWeight: pw.FontWeight.bold),
+                ),
+              ],
+            ),
+            pw.Container(
+              width: compact ? 155 : 185,
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                children: [
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text('Sub Total:', style: pw.TextStyle(fontSize: fs)),
+                      pw.Text(fmtPdfRs(rawSum),
+                          style: pw.TextStyle(fontSize: fs)),
+                    ],
+                  ),
+                  if (discount > 0)
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Text('Discount:', style: pw.TextStyle(fontSize: fs)),
+                        pw.Text('- ${fmtPdfRs(discount)}',
+                            style: pw.TextStyle(fontSize: fs)),
+                      ],
+                    ),
+                  if (transport > 0)
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Text('Transport / LR:',
+                            style: pw.TextStyle(fontSize: fs)),
+                        pw.Text('+ ${fmtPdfRs(transport)}',
+                            style: pw.TextStyle(fontSize: fs)),
+                      ],
+                    ),
+                  pw.Divider(height: 5, thickness: 0.5),
+                  pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text('Bill Total:',
+                          style: pw.TextStyle(
+                              fontSize: fs + 0.5,
+                              fontWeight: pw.FontWeight.bold)),
+                      pw.Text(fmtPdfRs(grandTotal),
+                          style: pw.TextStyle(
+                              fontSize: fs + 0.5,
+                              fontWeight: pw.FontWeight.bold)),
+                    ],
+                  ),
+                  if (prevBal > 0) ...[
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Text('Previous Due:',
+                            style: pw.TextStyle(fontSize: fs)),
+                        pw.Text(fmtPdfRs(prevBal),
+                            style: pw.TextStyle(fontSize: fs)),
+                      ],
+                    ),
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Text('Net Payable:',
+                            style: pw.TextStyle(
+                                fontSize: fs + 0.8,
+                                fontWeight: pw.FontWeight.bold)),
+                        pw.Text(fmtPdfRs(netPayable),
+                            style: pw.TextStyle(
+                                fontSize: fs + 0.8,
+                                fontWeight: pw.FontWeight.bold)),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+Future<Uint8List> buildInvoicePdfBytes(
+  JsonMap inv,
+  PrintFormat format,
+) async {
+  final doc = pw.Document();
+  final items = ((inv['items'] as List?) ?? const [])
+      .map((e) => JsonMap.from(e as Map))
+      .toList();
+
+  if (format == PrintFormat.thermal80) {
+    final billNo = inv['billNo']?.toString() ?? '-';
+    final dateDisp = _dispDate(inv['date']?.toString());
+    final partyName = inv['partyName']?.toString() ?? 'Cash Customer';
+    final grandTotal = (inv['grandTotal'] as num?)?.toDouble() ?? 0;
+    final prevBal = (inv['previousBalance'] as num?)?.toDouble() ?? 0;
+    final netPayable = (inv['netPayable'] as num?)?.toDouble() ?? grandTotal;
+
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.roll80,
+        margin: const pw.EdgeInsets.all(8),
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Text(
+              kFirmName,
+              textAlign: pw.TextAlign.center,
+              style:
+                  pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+            ),
+            pw.Text(kFirmAddress,
+                textAlign: pw.TextAlign.center,
+                style: const pw.TextStyle(fontSize: 7.5)),
+            pw.Text('Ph: $kFirmPhones',
+                textAlign: pw.TextAlign.center,
+                style: const pw.TextStyle(fontSize: 7.5)),
+            pw.Divider(height: 6),
+            pw.Text('Bill: $billNo | $dateDisp',
+                style: pw.TextStyle(
+                    fontSize: 8, fontWeight: pw.FontWeight.bold)),
+            pw.Text('Party: $partyName',
+                style: const pw.TextStyle(fontSize: 8)),
+            pw.Divider(height: 6),
+            ...items.map((it) {
+              final q = (it['qty'] as num?)?.toInt() ?? 0;
+              final r = (it['rate'] as num?)?.toDouble() ?? 0;
+              final a = (it['amount'] as num?)?.toDouble() ?? 0;
+              return pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 3),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(it['name']?.toString() ?? '-',
+                        style: pw.TextStyle(
+                            fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                    pw.Row(
+                      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                      children: [
+                        pw.Text('$q x ${fmtPdfRs(r)}',
+                            style: const pw.TextStyle(fontSize: 7.5)),
+                        pw.Text(fmtPdfRs(a),
+                            style: pw.TextStyle(
+                                fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }),
+            pw.Divider(height: 6),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text('BILL TOTAL',
+                    style: pw.TextStyle(
+                        fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                pw.Text(fmtPdfRs(grandTotal),
+                    style: pw.TextStyle(
+                        fontSize: 9, fontWeight: pw.FontWeight.bold)),
+              ],
+            ),
+            if (prevBal > 0) ...[
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text('Prev Due:', style: const pw.TextStyle(fontSize: 8)),
+                  pw.Text(fmtPdfRs(prevBal),
+                      style: const pw.TextStyle(fontSize: 8)),
+                ],
+              ),
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text('NET PAYABLE',
+                      style: pw.TextStyle(
+                          fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                  pw.Text(fmtPdfRs(netPayable),
+                      style: pw.TextStyle(
+                          fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                ],
+              ),
+            ],
+            pw.SizedBox(height: 6),
+            pw.Text('Thank you for your business!',
+                textAlign: pw.TextAlign.center,
+                style: const pw.TextStyle(fontSize: 7.5)),
+          ],
+        ),
+      ),
+    );
+    return doc.save();
+  }
+
+  if (format == PrintFormat.a4Duplicate && items.length <= 12) {
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(14),
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            _buildInvoiceCopyBlock(
+              inv: inv,
+              copyTag: 'ORIGINAL COPY',
+              compact: true,
+            ),
+            pw.SizedBox(height: 10),
+            pw.Divider(borderStyle: pw.BorderStyle.dashed, thickness: 0.7),
+            pw.SizedBox(height: 10),
+            _buildInvoiceCopyBlock(
+              inv: inv,
+              copyTag: 'DUPLICATE COPY',
+              compact: true,
+            ),
+          ],
+        ),
+      ),
+    );
+    return doc.save();
+  }
+
+  final copies = format == PrintFormat.a4Duplicate
+      ? const ['ORIGINAL COPY', 'DUPLICATE COPY']
+      : const ['ORIGINAL COPY'];
+
+  for (final tag in copies) {
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: format.pageFormat,
+        margin: const pw.EdgeInsets.all(16),
+        build: (_) => [
+          _buildInvoiceCopyBlock(
+            inv: inv,
+            copyTag: tag,
+            compact: format == PrintFormat.a5,
+          ),
+        ],
+      ),
+    );
+  }
+
+  return doc.save();
+}
+
+Future<void> openInvoicePreviewDialog(
+  BuildContext context,
+  JsonMap inv,
+) async {
+  PrintFormat selected = PrintFormat.a4Duplicate;
+  final billNo = inv['billNo']?.toString() ?? 'invoice';
+
+  await showGlassSheet(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) => StatefulBuilder(
+      builder: (ctx, setLocal) => SizedBox(
+        height: MediaQuery.of(ctx).size.height * 0.88,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 8, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Invoice Preview · $billNo',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: kInkDark,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+            ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: PrintFormat.values.map((f) {
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      selectedColor: kSkyTint,
+                      label: Text(
+                        f.label,
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      selected: selected == f,
+                      onSelected: (_) => setLocal(() => selected = f),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: PdfPreview(
+                key: ValueKey(selected),
+                build: (_) => buildInvoicePdfBytes(inv, selected),
+                pdfFileName: '${billNo}_${selected.name}.pdf',
+                allowPrinting: true,
+                allowSharing: true,
+                canChangeOrientation: false,
+                canChangePageFormat: false,
+                canDebug: false,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
