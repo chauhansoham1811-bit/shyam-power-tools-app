@@ -59,13 +59,14 @@ Future<Uint8List> _buildPartyStatementPdf({
   final closing = data.partyBalance(partyId);
   final todayDisp = DateFormat('dd-MM-yyyy').format(DateTime.now());
 
-  final entries = >[];
+  final List<JsonMap> entries = [];
   for (final inv in data.invoices) {
     if (BusinessData.isCancelled(inv) || inv['partyId'] != partyId) continue;
     entries.add({
       'date': inv['date']?.toString() ?? '',
       'ref': inv['billNo']?.toString() ?? 'Bill',
-      'desc': 'Invoice${(inv['biltyNo']?.toString().isNotEmpty ?? false) ? ' (LR: ${inv['biltyNo']})' : ''}',
+      'desc':
+          'Invoice${(inv['biltyNo']?.toString().isNotEmpty ?? false) ? ' (LR: ${inv['biltyNo']})' : ''}',
       'debit': _round2((inv['grandTotal'] as num?)?.toDouble() ?? 0),
       'credit': 0.0,
     });
@@ -75,7 +76,8 @@ Future<Uint8List> _buildPartyStatementPdf({
     entries.add({
       'date': p['date']?.toString() ?? '',
       'ref': p['mode']?.toString() ?? 'Cash',
-      'desc': 'Payment${(p['note']?.toString().isNotEmpty ?? false) ? ' - ${p['note']}' : ''}',
+      'desc':
+          'Payment${(p['note']?.toString().isNotEmpty ?? false) ? ' - ${p['note']}' : ''}',
       'debit': 0.0,
       'credit': _round2((p['amount'] as num?)?.toDouble() ?? 0),
     });
@@ -85,7 +87,8 @@ Future<Uint8List> _buildPartyStatementPdf({
     entries.add({
       'date': c['date']?.toString() ?? '',
       'ref': 'CN',
-      'desc': 'Credit Note${(c['reason']?.toString().isNotEmpty ?? false) ? ' - ${c['reason']}' : ''}',
+      'desc':
+          'Credit Note${(c['reason']?.toString().isNotEmpty ?? false) ? ' - ${c['reason']}' : ''}',
       'debit': 0.0,
       'credit': _round2((c['amount'] as num?)?.toDouble() ?? 0),
     });
@@ -93,7 +96,7 @@ Future<Uint8List> _buildPartyStatementPdf({
   entries.sort((a, b) => a['date'].toString().compareTo(b['date'].toString()));
 
   double running = opening;
-  final rows = <List<String>>[
+  final List<List<String>> rows = [
     [
       '-',
       'OPENING',
@@ -117,6 +120,47 @@ Future<Uint8List> _buildPartyStatementPdf({
       '${fmtPdfRs(running.abs())} ${running >= 0 ? 'Dr' : 'Cr'}',
     ]);
   }
+
+  pw.Widget tblCell(String text, {bool bold = false, pw.TextAlign align = pw.TextAlign.left}) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      child: pw.Text(
+        text,
+        textAlign: align,
+        style: pw.TextStyle(
+          fontSize: 8.5,
+          fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+        ),
+      ),
+    );
+  }
+
+  final tableRows = <pw.TableRow>[
+    pw.TableRow(
+      repeat: true,
+      decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+      children: [
+        tblCell('Date', bold: true),
+        tblCell('Ref', bold: true),
+        tblCell('Particulars', bold: true),
+        tblCell('Debit', bold: true, align: pw.TextAlign.right),
+        tblCell('Credit', bold: true, align: pw.TextAlign.right),
+        tblCell('Balance', bold: true, align: pw.TextAlign.right),
+      ],
+    ),
+    ...rows.map(
+      (r) => pw.TableRow(
+        children: [
+          tblCell(r[0]),
+          tblCell(r[1]),
+          tblCell(r[2]),
+          tblCell(r[3], align: pw.TextAlign.right),
+          tblCell(r[4], align: pw.TextAlign.right),
+          tblCell(r[5], align: pw.TextAlign.right),
+        ],
+      ),
+    ),
+  ];
 
   final doc = pw.Document();
   doc.addPage(
@@ -175,15 +219,17 @@ Future<Uint8List> _buildPartyStatementPdf({
           style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
         ),
         pw.SizedBox(height: 10),
-        pw.TableHelper.fromTextArray(
-          headerStyle: pw.TextStyle(
-            fontSize: 9.5,
-            fontWeight: pw.FontWeight.bold,
-          ),
-          cellStyle: const pw.TextStyle(fontSize: 9),
-          headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
-          headers: const ['Date', 'Ref', 'Particulars', 'Debit', 'Credit', 'Balance'],
-          data: rows,
+        pw.Table(
+          border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.5),
+          columnWidths: const {
+            0: pw.FixedColumnWidth(58),
+            1: pw.FixedColumnWidth(52),
+            2: pw.FlexColumnWidth(2.6),
+            3: pw.FixedColumnWidth(62),
+            4: pw.FixedColumnWidth(62),
+            5: pw.FixedColumnWidth(72),
+          },
+          children: tableRows,
         ),
       ],
     ),
@@ -325,10 +371,9 @@ class _FoldersTabState extends State<FoldersTab> {
                         onTap: () => _openPartyFolderSheet(context, p),
                         child: GlassCard(
                           radius: 18,
-                          borderColor:
-                              (isOverdue || overLimit)
-                                  ? const Color(0xFFFECACA)
-                                  : null,
+                          borderColor: (isOverdue || overLimit)
+                              ? const Color(0xFFFECACA)
+                              : null,
                           padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
                           child: Row(
                             children: [
@@ -582,15 +627,14 @@ class _FoldersTabState extends State<FoldersTab> {
     if (ok != true || nameCtrl.text.trim().isEmpty) return;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final nextParty = <String, dynamic>{
+    final JsonMap nextParty = {
       'id': existing?['id'] ?? 'party_$nowMs',
       'createdAtMs': existing?['createdAtMs'] ?? nowMs,
       'updatedAtMs': nowMs,
       'name': nameCtrl.text.trim(),
       'phone': cleanPhoneDigits(phoneCtrl.text.trim()),
       'city': cityCtrl.text.trim(),
-      'openingBalance':
-          _round2(double.tryParse(openCtrl.text.trim()) ?? 0),
+      'openingBalance': _round2(double.tryParse(openCtrl.text.trim()) ?? 0),
       'creditLimit': _round2(
         (double.tryParse(limitCtrl.text.trim()) ?? 0).clamp(0.0, 999999999.0),
       ),
@@ -814,8 +858,7 @@ class _FoldersTabState extends State<FoldersTab> {
                                                     color: Colors.redAccent),
                                                 onPressed: () {
                                                   Navigator.pop(context);
-                                                  widget
-                                                      .onDeleteCancelled(inv);
+                                                  widget.onDeleteCancelled(inv);
                                                 },
                                               )
                                             else
@@ -1007,7 +1050,7 @@ Future<void> _showAddPaymentDialog(
     orElse: () => const {'name': 'Party'},
   );
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  final entry = <String, dynamic>{
+  final JsonMap entry = {
     'id': 'pay_$nowMs',
     'createdAtMs': nowMs,
     'updatedAtMs': nowMs,
@@ -1068,7 +1111,8 @@ Future<void> _showAddCreditNoteDialog(
                 autofocus: true,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Credit Amount (₹)'),
+                decoration:
+                    const InputDecoration(labelText: 'Credit Amount (₹)'),
               ),
               const SizedBox(height: 8),
               TextField(
@@ -1119,7 +1163,7 @@ Future<void> _showAddCreditNoteDialog(
     orElse: () => const {'name': 'Party'},
   );
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  final entry = <String, dynamic>{
+  final JsonMap entry = {
     'id': 'cn_$nowMs',
     'createdAtMs': nowMs,
     'updatedAtMs': nowMs,
