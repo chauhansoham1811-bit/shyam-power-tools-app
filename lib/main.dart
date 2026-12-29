@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show FontFeature, ImageFilter;
+import 'dart:ui' show FontFeature;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -77,7 +77,7 @@ class ShyamPowerToolsApp extends StatelessWidget {
           surfaceTintColor: Colors.transparent,
         ),
         dialogTheme: DialogTheme(
-          backgroundColor: Colors.white.withOpacity(0.94),
+          backgroundColor: Colors.white.withOpacity(0.96),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
             side: const BorderSide(color: kSkyBorder, width: 1.2),
@@ -91,15 +91,15 @@ class ShyamPowerToolsApp extends StatelessWidget {
         ),
         cardTheme: CardTheme(
           elevation: 0,
-          color: kSurfaceWhite.withOpacity(0.86),
+          color: kSurfaceWhite.withOpacity(0.90),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: Colors.white.withOpacity(0.92), width: 1.1),
+            side: BorderSide(color: Colors.white.withOpacity(0.94), width: 1.1),
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: Colors.white.withOpacity(0.88),
+          fillColor: Colors.white.withOpacity(0.92),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: const BorderSide(color: kSkyBorder),
@@ -643,6 +643,7 @@ class _HomeShellState extends State<HomeShell> {
         await _docRef.set({
           'settings': {
             'nextInvoiceSeq': legacyData.nextInvoiceSeq,
+            'nextShopSeq': legacyData.nextShopSeq,
             'activeDeviceId': legacyData.activeDeviceId.isEmpty
                 ? _deviceId
                 : legacyData.activeDeviceId,
@@ -898,6 +899,7 @@ class _HomeShellState extends State<HomeShell> {
     final okPin = await _verifyPinIfSet(context, d);
     if (!okPin || !context.mounted) return;
 
+    final isShop = BusinessData.isShopTransfer(inv);
     final reasonCtrl = TextEditingController(text: 'Cancelled by mistake');
     final confirm = await showGlassDialog<bool>(
       context: context,
@@ -908,7 +910,9 @@ class _HomeShellState extends State<HomeShell> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'This will reactivate ${inv['billNo']} (${inv['partyName']}), add it back to ledger, and re-deduct item stock.',
+              isShop
+                  ? 'This will reactivate ${inv['billNo']} (Shop Transfer) and re-deduct Godown stock.'
+                  : 'This will reactivate ${inv['billNo']} (${inv['partyName']}), add it back to ledger, and re-deduct item stock.',
             ),
             const SizedBox(height: 10),
             TextField(
@@ -927,7 +931,7 @@ class _HomeShellState extends State<HomeShell> {
               backgroundColor: const Color(0xFF059669),
             ),
             onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: const Text('Re-open Bill'),
+            child: const Text('Re-open'),
           ),
         ],
       ),
@@ -977,9 +981,9 @@ class _HomeShellState extends State<HomeShell> {
     final confirm = await showGlassDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('Permanently Delete Bill?'),
+        title: const Text('Permanently Delete?'),
         content: Text(
-          'Are you sure you want to permanently delete cancelled bill ${inv['billNo']} (${inv['partyName']})?\n\nThis action cannot be undone.',
+          'Are you sure you want to permanently delete cancelled record ${inv['billNo']} (${inv['partyName']})?\n\nThis action cannot be undone.',
         ),
         actions: [
           TextButton(
@@ -1000,7 +1004,7 @@ class _HomeShellState extends State<HomeShell> {
     await _save(
       _withLog(
         d.copyWith(invoices: nextInvoices),
-        'Permanently deleted cancelled bill ${inv['billNo']}',
+        'Permanently deleted cancelled ${inv['billNo']}',
       ),
       previousData: d,
     );
@@ -1021,7 +1025,7 @@ class _HomeShellState extends State<HomeShell> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Warning: This will permanently wipe all bills, stock, parties, payments, credit notes, purchase logs, drafts, and history.\n\nEnter your account password to continue:',
+              'Warning: This will permanently wipe all bills, shop challans, stock, parties, payments, credit notes, purchase logs, drafts, and history.\n\nEnter your account password to continue:',
             ),
             const SizedBox(height: 12),
             TextField(
@@ -1082,7 +1086,7 @@ class _HomeShellState extends State<HomeShell> {
       builder: (dialogCtx) => AlertDialog(
         title: const Text('Final Confirmation'),
         content: const Text(
-          'All data will be permanently deleted and invoice numbering will reset to SPT-0001. Proceed?',
+          'All data will be permanently deleted and numbering will reset to SPT-0001 / SHP-0001. Proceed?',
         ),
         actions: [
           TextButton(
@@ -1118,6 +1122,7 @@ class _HomeShellState extends State<HomeShell> {
       partyLastRates: const {},
       monthlyTargets: const {},
       nextInvoiceSeq: 1,
+      nextShopSeq: 1,
       ownerUid: d.ownerUid,
       activeDeviceId: _deviceId,
       muteSound: d.muteSound,
@@ -1234,7 +1239,10 @@ class _HomeShellState extends State<HomeShell> {
     _lastNotifiedDay = today;
 
     final todaySales = d.invoices
-        .where((i) => !BusinessData.isCancelled(i) && i['date'] == today)
+        .where((i) =>
+            !BusinessData.isCancelled(i) &&
+            !BusinessData.isShopTransfer(i) &&
+            i['date'] == today)
         .fold<double>(
             0, (s, i) => s + ((i['grandTotal'] as num?)?.toDouble() ?? 0));
     final todayPaid = d.payments
@@ -1301,6 +1309,20 @@ class _HomeShellState extends State<HomeShell> {
                   await _save(data.copyWith(muteSound: val),
                       previousData: data);
                 },
+              ),
+              ListTile(
+                leading: const Icon(Icons.local_shipping_rounded,
+                    color: Color(0xFF047857)),
+                title: const Text('New Shop Transfer Challan (SHP)'),
+                subtitle: const Text('Godown → Own Retail Shop'),
+                onTap: () => _openAfterPop(
+                  moreCtx,
+                  () => _openCreateInvoiceSheet(
+                    context,
+                    data,
+                    shopTransferMode: true,
+                  ),
+                ),
               ),
               ListTile(
                 leading: const Icon(Icons.lock_outline_rounded, color: kSkyDark),
@@ -1612,8 +1634,8 @@ class _HomeShellState extends State<HomeShell> {
     }
     if (matchedParty.isEmpty && draftPartyName.isNotEmpty) {
       matchedParty = d.parties.firstWhere(
-        (p) => p['name'].toString().toLowerCase() ==
-            draftPartyName.toLowerCase(),
+        (p) =>
+            p['name'].toString().toLowerCase() == draftPartyName.toLowerCase(),
         orElse: () => const {},
       );
     }
@@ -1739,7 +1761,7 @@ class _HomeShellState extends State<HomeShell> {
       'createdAtMs': nowMs,
       'updatedAtMs': nowMs,
       'status': 'active',
-      'docType': 'tax_free',
+      'docType': kDocTypeMarket,
       'billNo': billNo,
       'biltyNo': draft['biltyNo']?.toString() ?? '',
       'partyId': finalPartyId,
@@ -1775,9 +1797,8 @@ class _HomeShellState extends State<HomeShell> {
           }));
 
     final draftId = draft['id']?.toString();
-    final updatedQuotes = d.quotations
-        .where((e) => e['id']?.toString() != draftId)
-        .toList();
+    final updatedQuotes =
+        d.quotations.where((e) => e['id']?.toString() != draftId).toList();
 
     final saved = await _save(
       _withLog(
@@ -2219,14 +2240,28 @@ class _HomeShellState extends State<HomeShell> {
     BusinessData d,
   ) async {
     final ctrl = TextEditingController(text: d.nextInvoiceSeq.toString());
+    final shpCtrl = TextEditingController(text: d.nextShopSeq.toString());
     final ok = await showGlassDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        title: const Text('Reset Invoice Sequence'),
-        content: TextField(
-          controller: ctrl,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(labelText: 'Next Invoice Number'),
+        title: const Text('Reset Bill / Challan Numbers'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.number,
+              decoration:
+                  const InputDecoration(labelText: 'Next Market Bill (SPT)'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: shpCtrl,
+              keyboardType: TextInputType.number,
+              decoration:
+                  const InputDecoration(labelText: 'Next Shop Challan (SHP)'),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -2241,12 +2276,14 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
     final nextSeq = (int.tryParse(ctrl.text.trim()) ?? 1).clamp(1, 9999999);
+    final nextShp = (int.tryParse(shpCtrl.text.trim()) ?? 1).clamp(1, 9999999);
     ctrl.dispose();
+    shpCtrl.dispose();
     if (ok != true) return;
     await _save(
       _withLog(
-        d.copyWith(nextInvoiceSeq: nextSeq),
-        'Reset invoice sequence to $nextSeq',
+        d.copyWith(nextInvoiceSeq: nextSeq, nextShopSeq: nextShp),
+        'Reset sequences to SPT-$nextSeq / SHP-$nextShp',
       ),
       previousData: d,
     );
@@ -2257,6 +2294,7 @@ class _HomeShellState extends State<HomeShell> {
     BusinessData d,
     JsonMap oldInv,
   ) async {
+    final isShop = BusinessData.isShopTransfer(oldInv);
     DateTime selectedDate =
         parseStrictIsoDate(oldInv['date']?.toString() ?? '') ?? todayDateOnly();
     if (isFutureDate(selectedDate)) selectedDate = todayDateOnly();
@@ -2297,7 +2335,7 @@ class _HomeShellState extends State<HomeShell> {
                 OutlinedButton.icon(
                   icon: const Icon(Icons.calendar_today, size: 15),
                   label: Text(
-                    'Bill Date: ${DateFormat('dd-MM-yyyy').format(selectedDate)}',
+                    'Date: ${DateFormat('dd-MM-yyyy').format(selectedDate)}',
                   ),
                   onPressed: () async {
                     final today = todayDateOnly();
@@ -2316,33 +2354,36 @@ class _HomeShellState extends State<HomeShell> {
                 const SizedBox(height: 6),
                 TextField(
                   controller: biltyCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Bilty / LR No.'),
+                  decoration: InputDecoration(
+                    labelText: isShop ? 'Note / Carried By' : 'Bilty / LR No.',
+                  ),
                 ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: discCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration:
-                            const InputDecoration(labelText: 'Discount'),
+                if (!isShop) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: discCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration:
+                              const InputDecoration(labelText: 'Discount'),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: TextField(
-                        controller: transCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration:
-                            const InputDecoration(labelText: 'Transport'),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TextField(
+                          controller: transCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration:
+                              const InputDecoration(labelText: 'Transport'),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
                 const Divider(),
                 ...items.asMap().entries.map((entry) {
                   final i = entry.key;
@@ -2379,8 +2420,10 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
     final biltyText = biltyCtrl.text.trim();
-    final discount = _exact2(double.tryParse(discCtrl.text.trim()) ?? 0);
-    final transport = _exact2(double.tryParse(transCtrl.text.trim()) ?? 0);
+    final discount =
+        isShop ? 0.0 : _exact2(double.tryParse(discCtrl.text.trim()) ?? 0);
+    final transport =
+        isShop ? 0.0 : _exact2(double.tryParse(transCtrl.text.trim()) ?? 0);
     biltyCtrl.dispose();
     discCtrl.dispose();
     transCtrl.dispose();
@@ -2391,7 +2434,7 @@ class _HomeShellState extends State<HomeShell> {
       CounterFeedback.warningMedium();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Future dates are not allowed on invoices.'),
+          content: Text('Future dates are not allowed.'),
         ),
       );
       return;
@@ -2438,7 +2481,7 @@ class _HomeShellState extends State<HomeShell> {
         builder: (dialogCtx) => AlertDialog(
           title: const Text('Over-Stock Warning!'),
           content: Text(
-            'These items exceed available stock:\n${overStockNames.join('\n')}\n\nDo you still want to update this bill?',
+            'These items exceed available stock:\n${overStockNames.join('\n')}\n\nDo you still want to update?',
           ),
           actions: [
             TextButton(
@@ -2465,7 +2508,7 @@ class _HomeShellState extends State<HomeShell> {
         builder: (dialogCtx) => AlertDialog(
           title: const Text('₹0 Rate Warning!'),
           content: Text(
-            '${zeroRateItems.length} item(s) have ₹0 rate:\n${zeroRateItems.map((e) => e['name']).join(', ')}\n\nUpdate bill anyway?',
+            '${zeroRateItems.length} item(s) have ₹0 rate:\n${zeroRateItems.map((e) => e['name']).join(', ')}\n\nUpdate anyway?',
           ),
           actions: [
             TextButton(
@@ -2497,9 +2540,9 @@ class _HomeShellState extends State<HomeShell> {
     final beforeRound =
         (rawSum - discount + transport).clamp(0.0, double.infinity);
     final exactTotal = _exact2(beforeRound);
-    const roundOff = 0.0;
-    final prevDue =
-        _exact2((oldInv['previousBalance'] as num?)?.toDouble() ?? 0);
+    final prevDue = isShop
+        ? 0.0
+        : _exact2((oldInv['previousBalance'] as num?)?.toDouble() ?? 0);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
 
     final updatedInv = {
@@ -2509,7 +2552,7 @@ class _HomeShellState extends State<HomeShell> {
       'items': cleanItems,
       'discount': discount,
       'transport': transport,
-      'roundOff': roundOff,
+      'roundOff': 0.0,
       'grandTotal': exactTotal,
       'netPayable': _exact2(exactTotal + prevDue),
       'updatedAtMs': nowMs,
@@ -2638,21 +2681,25 @@ class _HomeShellState extends State<HomeShell> {
     BuildContext context,
     BusinessData d, {
     JsonMap? initialDraft,
+    bool shopTransferMode = false,
   }) async {
-    String? partyId =
-        d.parties.isNotEmpty ? d.parties.first['id'].toString() : null;
-    bool walkInMode = d.parties.isEmpty;
-    String docType = initialDraft?['docType']?.toString() ?? 'tax_free';
+    String? partyId = shopTransferMode
+        ? kShopPartyId
+        : (d.parties.isNotEmpty ? d.parties.first['id'].toString() : null);
+    bool walkInMode = !shopTransferMode && d.parties.isEmpty;
+    String docType = shopTransferMode
+        ? kDocTypeShopTransfer
+        : (initialDraft?['docType']?.toString() ?? kDocTypeMarket);
     DateTime selectedDate = todayDateOnly();
     final partySearchCtrl = TextEditingController();
     final biltyCtrl = TextEditingController(
       text: initialDraft?['biltyNo']?.toString() ?? '',
     );
     final discCtrl = TextEditingController(
-      text: '${initialDraft?['discount'] ?? 0}',
+      text: shopTransferMode ? '0' : '${initialDraft?['discount'] ?? 0}',
     );
     final transCtrl = TextEditingController(
-      text: '${initialDraft?['transport'] ?? 0}',
+      text: shopTransferMode ? '0' : '${initialDraft?['transport'] ?? 0}',
     );
     final searchCtrl = TextEditingController();
     final draftItems = ((initialDraft?['items'] as List?) ?? const [])
@@ -2660,7 +2707,7 @@ class _HomeShellState extends State<HomeShell> {
         .toList();
     final loadedDraftId = initialDraft?['id']?.toString();
 
-    if (initialDraft != null) {
+    if (!shopTransferMode && initialDraft != null) {
       final draftPartyId = initialDraft['partyId']?.toString() ?? '';
       final draftPartyName = initialDraft['partyName']?.toString() ?? '';
       JsonMap matchedParty = const {};
@@ -2694,7 +2741,7 @@ class _HomeShellState extends State<HomeShell> {
     JsonMap? newlySavedInvoice;
 
     double rateForPartyItem(String? pId, JsonMap stockItem) {
-      if (pId == null || pId.isEmpty) {
+      if (shopTransferMode || pId == null || pId.isEmpty) {
         return (stockItem['rate'] as num?)?.toDouble() ?? 0;
       }
       final itemId = stockItem['id'].toString();
@@ -2720,8 +2767,10 @@ class _HomeShellState extends State<HomeShell> {
       JsonMap stockItem,
     ) {
       final itemId = stockItem['id'].toString();
-      final rate =
-          _exact2(rateForPartyItem(walkInMode ? null : partyId, stockItem));
+      final rate = _exact2(
+        rateForPartyItem((shopTransferMode || walkInMode) ? null : partyId,
+            stockItem),
+      );
       final idx = draftItems.indexWhere((e) => e['itemId'] == itemId);
       CounterFeedback.itemAdded();
       if (idx >= 0) {
@@ -2748,6 +2797,8 @@ class _HomeShellState extends State<HomeShell> {
       triggerFlash(ctx, setLocal, itemId);
     }
 
+    final shopAccent = const Color(0xFF047857);
+
     await showGlassSheet(
       context: context,
       isScrollControlled: true,
@@ -2763,20 +2814,28 @@ class _HomeShellState extends State<HomeShell> {
                       .contains(pqLow))
                   .toList();
 
-          final isUnlistedTyped = pq.isNotEmpty && partyMatches.isEmpty;
-          final effectiveWalkIn =
-              walkInMode || isUnlistedTyped || partyId == null;
+          final isUnlistedTyped =
+              !shopTransferMode && pq.isNotEmpty && partyMatches.isEmpty;
+          final effectiveWalkIn = !shopTransferMode &&
+              (walkInMode || isUnlistedTyped || partyId == null);
 
-          final partyObj = !effectiveWalkIn
-              ? d.parties.firstWhere(
-                  (e) => e['id'].toString() == partyId,
-                  orElse: () => const {'name': 'Cash Customer', 'phone': ''},
-                )
-              : {
-                  'name': pq.isNotEmpty ? pq : 'Cash Customer',
+          final partyObj = shopTransferMode
+              ? const {
+                  'name': kShopPartyName,
                   'phone': '',
                   'creditLimit': 0,
-                };
+                }
+              : (!effectiveWalkIn
+                  ? d.parties.firstWhere(
+                      (e) => e['id'].toString() == partyId,
+                      orElse: () =>
+                          const {'name': 'Cash Customer', 'phone': ''},
+                    )
+                  : {
+                      'name': pq.isNotEmpty ? pq : 'Cash Customer',
+                      'phone': '',
+                      'creditLimit': 0,
+                    });
 
           final q = searchCtrl.text.trim().toLowerCase();
           final matches = q.isEmpty
@@ -2789,7 +2848,7 @@ class _HomeShellState extends State<HomeShell> {
 
           final creditLimit =
               (partyObj['creditLimit'] as num?)?.toDouble() ?? 0;
-          final prevBalance = effectiveWalkIn
+          final prevBalance = (shopTransferMode || effectiveWalkIn)
               ? 0.0
               : _exact2(
                   d.partyBalance(partyId ?? '').clamp(0.0, double.infinity));
@@ -2797,43 +2856,55 @@ class _HomeShellState extends State<HomeShell> {
             0,
             (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0),
           );
-          final discount = _exact2(double.tryParse(discCtrl.text.trim()) ?? 0);
-          final transport =
-              _exact2(double.tryParse(transCtrl.text.trim()) ?? 0);
+          final discount = shopTransferMode
+              ? 0.0
+              : _exact2(double.tryParse(discCtrl.text.trim()) ?? 0);
+          final transport = shopTransferMode
+              ? 0.0
+              : _exact2(double.tryParse(transCtrl.text.trim()) ?? 0);
           final beforeRound =
               (rawSum - discount + transport).clamp(0.0, double.infinity);
           final billTotal = _exact2(beforeRound);
           const roundOff = 0.0;
           final netPayable = _exact2(billTotal + prevBalance);
-          final overCreditLimit = creditLimit > 0 && netPayable > creditLimit;
+          final overCreditLimit =
+              !shopTransferMode && creditLimit > 0 && netPayable > creditLimit;
 
           final billDateIso = DateFormat('yyyy-MM-dd').format(selectedDate);
-          final hasDuplicateBill = !effectiveWalkIn &&
+          final hasDuplicateBill = !shopTransferMode &&
+              !effectiveWalkIn &&
               d.invoices.any((inv) =>
                   !BusinessData.isCancelled(inv) &&
+                  !BusinessData.isShopTransfer(inv) &&
                   inv['partyId'] == partyId &&
                   inv['date'] == billDateIso &&
                   (((inv['grandTotal'] as num?)?.toDouble() ?? 0) - billTotal)
                           .abs() <
                       0.01);
 
-          final lastPartyBill = effectiveWalkIn
+          final lastPartyBill = (shopTransferMode || effectiveWalkIn)
               ? const <String, dynamic>{}
               : d.invoices.firstWhere(
                   (inv) =>
                       !BusinessData.isCancelled(inv) &&
+                      !BusinessData.isShopTransfer(inv) &&
                       inv['partyId'] == partyId,
                   orElse: () => const {},
                 );
 
+          final previewNumber = shopTransferMode
+              ? 'SHP-${d.nextShopSeq.toString().padLeft(4, '0')}'
+              : 'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}';
+
           JsonMap buildDraftInvoice() {
             final nowMs = DateTime.now().millisecondsSinceEpoch;
             return {
-              'billNo':
-                  'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}',
+              'billNo': previewNumber,
               'docType': docType,
-              'partyId': effectiveWalkIn ? 'walk_in' : (partyId ?? 'walk_in'),
-              'isWalkIn': effectiveWalkIn,
+              'partyId': shopTransferMode
+                  ? kShopPartyId
+                  : (effectiveWalkIn ? 'walk_in' : (partyId ?? 'walk_in')),
+              'isWalkIn': !shopTransferMode && effectiveWalkIn,
               'partyName': partyObj['name'],
               'partyPhone': partyObj['phone'] ?? '',
               'date': billDateIso,
@@ -2851,7 +2922,7 @@ class _HomeShellState extends State<HomeShell> {
           }
 
           Future<void> saveAsDraft() async {
-            if (sheetBusy || draftItems.isEmpty) return;
+            if (shopTransferMode || sheetBusy || draftItems.isEmpty) return;
             setLocal(() => sheetBusy = true);
             final quoteId =
                 loadedDraftId ?? 'q_${DateTime.now().millisecondsSinceEpoch}';
@@ -2898,9 +2969,11 @@ class _HomeShellState extends State<HomeShell> {
               final action = await showGlassDialog<String>(
                 context: ctx,
                 builder: (dialogCtx) => AlertDialog(
-                  title: const Text('Unsaved Bill'),
+                  title: Text(shopTransferMode
+                      ? 'Unsaved Shop Challan'
+                      : 'Unsaved Bill'),
                   content: Text(
-                    'Your bill has ${draftItems.length} item(s). What would you like to do?',
+                    'You have ${draftItems.length} item(s). What would you like to do?',
                   ),
                   actions: [
                     TextButton(
@@ -2912,10 +2985,11 @@ class _HomeShellState extends State<HomeShell> {
                       child: const Text('Discard',
                           style: TextStyle(color: Colors.redAccent)),
                     ),
-                    FilledButton(
-                      onPressed: () => Navigator.of(dialogCtx).pop('draft'),
-                      child: const Text('Save Draft'),
-                    ),
+                    if (!shopTransferMode)
+                      FilledButton(
+                        onPressed: () => Navigator.of(dialogCtx).pop('draft'),
+                        child: const Text('Save Draft'),
+                      ),
                   ],
                 ),
               );
@@ -2940,17 +3014,21 @@ class _HomeShellState extends State<HomeShell> {
                   children: [
                     GlassCard(
                       radius: 16,
+                      borderColor:
+                          shopTransferMode ? const Color(0xFFA7F3D0) : null,
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Bill #SPT-${d.nextInvoiceSeq} · ${draftItems.length}',
-                            style: const TextStyle(
+                            shopTransferMode
+                                ? 'Challan #$previewNumber · ${draftItems.length}'
+                                : 'Bill #$previewNumber · ${draftItems.length}',
+                            style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w800,
-                              color: kInkDark,
+                              color: shopTransferMode ? shopAccent : kInkDark,
                             ),
                           ),
                           Row(
@@ -3004,25 +3082,53 @@ class _HomeShellState extends State<HomeShell> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    SegmentedButton<String>(
-                      style: SegmentedButton.styleFrom(
-                        selectedBackgroundColor: kSkyTint,
-                        selectedForegroundColor: kSkyDark,
+                    if (shopTransferMode)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFECFDF5),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFA7F3D0)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.local_shipping_rounded,
+                                size: 18, color: Color(0xFF047857)),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Godown → $kShopPartyName · Wholesale rate · Excluded from market sales',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF047857),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      SegmentedButton<String>(
+                        style: SegmentedButton.styleFrom(
+                          selectedBackgroundColor: kSkyTint,
+                          selectedForegroundColor: kSkyDark,
+                        ),
+                        selected: {docType},
+                        onSelectionChanged: (v) =>
+                            setLocal(() => docType = v.first),
+                        segments: const [
+                          ButtonSegment(
+                            value: 'tax_free',
+                            label: Text('Tax-Free Bill'),
+                          ),
+                          ButtonSegment(
+                            value: 'estimate',
+                            label: Text('Estimate / Rough'),
+                          ),
+                        ],
                       ),
-                      selected: {docType},
-                      onSelectionChanged: (v) =>
-                          setLocal(() => docType = v.first),
-                      segments: const [
-                        ButtonSegment(
-                          value: 'tax_free',
-                          label: Text('Tax-Free Bill'),
-                        ),
-                        ButtonSegment(
-                          value: 'estimate',
-                          label: Text('Estimate / Rough'),
-                        ),
-                      ],
-                    ),
                     if (hasDuplicateBill)
                       Container(
                         padding: const EdgeInsets.all(6),
@@ -3058,105 +3164,117 @@ class _HomeShellState extends State<HomeShell> {
                         ),
                       ),
                     const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: TextField(
-                            controller: partySearchCtrl,
-                            style: const TextStyle(fontSize: 13),
-                            decoration: InputDecoration(
-                              labelText: effectiveWalkIn
-                                  ? 'Walk-in / Cash Party Name'
-                                  : 'Party: ${partyObj['name']}',
-                              hintText: 'Search saved or type new cash name',
-                              isDense: true,
-                            ),
-                            onChanged: (_) => setLocal(() {}),
-                          ),
+                    if (shopTransferMode)
+                      TextField(
+                        controller: biltyCtrl,
+                        style: const TextStyle(fontSize: 13),
+                        decoration: const InputDecoration(
+                          labelText: 'Note / Carried By (Optional)',
+                          isDense: true,
                         ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: TextField(
-                            controller: biltyCtrl,
-                            style: const TextStyle(fontSize: 13),
-                            decoration: const InputDecoration(
-                              labelText: 'LR No.',
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        FilterChip(
-                          visualDensity: VisualDensity.compact,
-                          selectedColor: kSkyTint,
-                          checkmarkColor: kSkyDark,
-                          label: const Text('Cash / Walk-in Party',
-                              style: TextStyle(fontSize: 11.5)),
-                          selected: effectiveWalkIn,
-                          onSelected: (v) => setLocal(() {
-                            walkInMode = v;
-                            if (!v && d.parties.isNotEmpty) {
-                              partyId = d.parties.first['id'].toString();
-                              partySearchCtrl.clear();
-                            }
-                          }),
-                        ),
-                        if (lastPartyBill.isNotEmpty) ...[
-                          const SizedBox(width: 4),
+                      )
+                    else ...[
+                      Row(
+                        children: [
                           Expanded(
-                            child: TextButton.icon(
-                              onPressed: () {
-                                final prevItems =
-                                    ((lastPartyBill['items'] as List?) ??
-                                            const [])
-                                        .map((e) => JsonMap.from(e as Map))
-                                        .toList();
-                                CounterFeedback.itemAdded();
-                                setLocal(() {
-                                  for (final it in prevItems) {
-                                    final exists = draftItems.any(
-                                        (x) => x['itemId'] == it['itemId']);
-                                    if (!exists) draftItems.add(it);
-                                  }
-                                });
-                              },
-                              icon: const Icon(Icons.replay_rounded,
-                                  size: 15, color: kSkyDark),
-                              label: Text(
-                                'Quick-Fill (${lastPartyBill['billNo']})',
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                    fontSize: 11.5, color: kSkyDark),
+                            flex: 2,
+                            child: TextField(
+                              controller: partySearchCtrl,
+                              style: const TextStyle(fontSize: 13),
+                              decoration: InputDecoration(
+                                labelText: effectiveWalkIn
+                                    ? 'Walk-in / Cash Party Name'
+                                    : 'Party: ${partyObj['name']}',
+                                hintText: 'Search saved or type new cash name',
+                                isDense: true,
+                              ),
+                              onChanged: (_) => setLocal(() {}),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: TextField(
+                              controller: biltyCtrl,
+                              style: const TextStyle(fontSize: 13),
+                              decoration: const InputDecoration(
+                                labelText: 'LR No.',
+                                isDense: true,
                               ),
                             ),
                           ),
                         ],
-                      ],
-                    ),
-                    if (pq.isNotEmpty && partyMatches.isNotEmpty)
-                      SizedBox(
-                        height: 52,
-                        child: ListView.builder(
-                          itemCount: partyMatches.length,
-                          itemBuilder: (_, i) {
-                            final p = partyMatches[i];
-                            return ListTile(
-                              dense: true,
-                              title: Text(p['name'].toString()),
-                              onTap: () => setLocal(() {
-                                walkInMode = false;
-                                partyId = p['id'].toString();
-                                partySearchCtrl.clear();
-                              }),
-                            );
-                          },
-                        ),
                       ),
+                      Row(
+                        children: [
+                          FilterChip(
+                            visualDensity: VisualDensity.compact,
+                            selectedColor: kSkyTint,
+                            checkmarkColor: kSkyDark,
+                            label: const Text('Cash / Walk-in Party',
+                                style: TextStyle(fontSize: 11.5)),
+                            selected: effectiveWalkIn,
+                            onSelected: (v) => setLocal(() {
+                              walkInMode = v;
+                              if (!v && d.parties.isNotEmpty) {
+                                partyId = d.parties.first['id'].toString();
+                                partySearchCtrl.clear();
+                              }
+                            }),
+                          ),
+                          if (lastPartyBill.isNotEmpty) ...[
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: TextButton.icon(
+                                onPressed: () {
+                                  final prevItems =
+                                      ((lastPartyBill['items'] as List?) ??
+                                              const [])
+                                          .map((e) => JsonMap.from(e as Map))
+                                          .toList();
+                                  CounterFeedback.itemAdded();
+                                  setLocal(() {
+                                    for (final it in prevItems) {
+                                      final exists = draftItems.any(
+                                          (x) => x['itemId'] == it['itemId']);
+                                      if (!exists) draftItems.add(it);
+                                    }
+                                  });
+                                },
+                                icon: const Icon(Icons.replay_rounded,
+                                    size: 15, color: kSkyDark),
+                                label: Text(
+                                  'Quick-Fill (${lastPartyBill['billNo']})',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontSize: 11.5, color: kSkyDark),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (pq.isNotEmpty && partyMatches.isNotEmpty)
+                        SizedBox(
+                          height: 52,
+                          child: ListView.builder(
+                            itemCount: partyMatches.length,
+                            itemBuilder: (_, i) {
+                              final p = partyMatches[i];
+                              return ListTile(
+                                dense: true,
+                                title: Text(p['name'].toString()),
+                                onTap: () => setLocal(() {
+                                  walkInMode = false;
+                                  partyId = p['id'].toString();
+                                  partySearchCtrl.clear();
+                                }),
+                              );
+                            },
+                          ),
+                        ),
+                    ],
                     if (showPicker) ...[
+                      const SizedBox(height: 6),
                       TextField(
                         controller: searchCtrl,
                         style: const TextStyle(fontSize: 13),
@@ -3168,17 +3286,19 @@ class _HomeShellState extends State<HomeShell> {
                         onChanged: (_) => setLocal(() {}),
                       ),
                       SizedBox(
-                        height: 76,
+                        height: 82,
                         child: ListView.builder(
                           physics: const BouncingScrollPhysics(),
                           itemCount: matches.length,
                           itemBuilder: (_, i) {
                             final s = matches[i];
                             final lastR = rateForPartyItem(
-                              effectiveWalkIn ? null : partyId,
+                              (shopTransferMode || effectiveWalkIn)
+                                  ? null
+                                  : partyId,
                               s,
                             );
-                            final hist = effectiveWalkIn
+                            final hist = (shopTransferMode || effectiveWalkIn)
                                 ? const <JsonMap>[]
                                 : d.rateHistoryForPartyItem(
                                     partyId ?? '',
@@ -3199,7 +3319,7 @@ class _HomeShellState extends State<HomeShell> {
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  if (!effectiveWalkIn)
+                                  if (!shopTransferMode && !effectiveWalkIn)
                                     IconButton(
                                       visualDensity: VisualDensity.compact,
                                       icon: const Icon(Icons.history,
@@ -3228,8 +3348,13 @@ class _HomeShellState extends State<HomeShell> {
                                         ),
                                       ),
                                     ),
-                                  const Icon(Icons.add_circle_outline,
-                                      color: kSkyPrimary, size: 20),
+                                  Icon(
+                                    Icons.add_circle_outline,
+                                    color: shopTransferMode
+                                        ? shopAccent
+                                        : kSkyPrimary,
+                                    size: 20,
+                                  ),
                                 ],
                               ),
                               onTap: () => addDraft(ctx, setLocal, s),
@@ -3291,8 +3416,12 @@ class _HomeShellState extends State<HomeShell> {
                                       vertical: 10,
                                     ),
                                   ),
-                                  icon: const Icon(Icons.calendar_today,
-                                      size: 14, color: kSkyDark),
+                                  icon: Icon(
+                                    Icons.calendar_today,
+                                    size: 14,
+                                    color:
+                                        shopTransferMode ? shopAccent : kSkyDark,
+                                  ),
                                   label: Text(
                                     DateFormat('dd-MM-yyyy')
                                         .format(selectedDate),
@@ -3319,32 +3448,34 @@ class _HomeShellState extends State<HomeShell> {
                                   },
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: TextField(
-                                  controller: discCtrl,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                          decimal: true),
-                                  style: const TextStyle(fontSize: 12.5),
-                                  decoration: const InputDecoration(
-                                      labelText: 'Disc', isDense: true),
-                                  onChanged: (_) => setLocal(() {}),
+                              if (!shopTransferMode) ...[
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: TextField(
+                                    controller: discCtrl,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                            decimal: true),
+                                    style: const TextStyle(fontSize: 12.5),
+                                    decoration: const InputDecoration(
+                                        labelText: 'Disc', isDense: true),
+                                    onChanged: (_) => setLocal(() {}),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: TextField(
-                                  controller: transCtrl,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                          decimal: true),
-                                  style: const TextStyle(fontSize: 12.5),
-                                  decoration: const InputDecoration(
-                                      labelText: 'LR/Trn', isDense: true),
-                                  onChanged: (_) => setLocal(() {}),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: TextField(
+                                    controller: transCtrl,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                            decimal: true),
+                                    style: const TextStyle(fontSize: 12.5),
+                                    decoration: const InputDecoration(
+                                        labelText: 'LR/Trn', isDense: true),
+                                    onChanged: (_) => setLocal(() {}),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                           const SizedBox(height: 6),
@@ -3352,18 +3483,25 @@ class _HomeShellState extends State<HomeShell> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                'Bill: ${fmtINR(billTotal)}',
+                                shopTransferMode
+                                    ? 'Total Qty: ${draftItems.fold<int>(0, (s, e) => s + ((e['qty'] as num?)?.toInt() ?? 0))} pcs'
+                                    : 'Bill: ${fmtINR(billTotal)}',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontFeatures: [FontFeature.tabularFigures()],
                                 ),
                               ),
                               Text(
-                                'Net Payable: ${fmtINR(netPayable)}',
-                                style: const TextStyle(
+                                shopTransferMode
+                                    ? 'Wholesale: ${fmtINR(billTotal)}'
+                                    : 'Net Payable: ${fmtINR(netPayable)}',
+                                style: TextStyle(
                                   fontWeight: FontWeight.w800,
-                                  color: kSkyDark,
-                                  fontFeatures: [FontFeature.tabularFigures()],
+                                  color:
+                                      shopTransferMode ? shopAccent : kSkyDark,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures()
+                                  ],
                                 ),
                               ),
                             ],
@@ -3371,20 +3509,24 @@ class _HomeShellState extends State<HomeShell> {
                           const SizedBox(height: 8),
                           Row(
                             children: [
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: (draftItems.isEmpty || sheetBusy)
-                                      ? null
-                                      : saveAsDraft,
-                                  child: Text(sheetBusy ? '...' : 'Draft'),
+                              if (!shopTransferMode) ...[
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: (draftItems.isEmpty || sheetBusy)
+                                        ? null
+                                        : saveAsDraft,
+                                    child: Text(sheetBusy ? '...' : 'Draft'),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
+                                const SizedBox(width: 8),
+                              ],
                               Expanded(
                                 flex: 2,
                                 child: FilledButton.icon(
                                   style: FilledButton.styleFrom(
-                                    backgroundColor: kSkyPrimary,
+                                    backgroundColor: shopTransferMode
+                                        ? const Color(0xFF059669)
+                                        : kSkyPrimary,
                                     foregroundColor: Colors.white,
                                   ),
                                   onPressed: (draftItems.isEmpty || sheetBusy)
@@ -3396,7 +3538,7 @@ class _HomeShellState extends State<HomeShell> {
                                                 .showSnackBar(
                                               const SnackBar(
                                                 content: Text(
-                                                  'Future dates are not allowed on invoices.',
+                                                  'Future dates are not allowed.',
                                                 ),
                                               ),
                                             );
@@ -3424,7 +3566,8 @@ class _HomeShellState extends State<HomeShell> {
                                             return;
                                           }
 
-                                          if (effectiveWalkIn) {
+                                          if (!shopTransferMode &&
+                                              effectiveWalkIn) {
                                             final walkInName = pq.isNotEmpty
                                                 ? pq
                                                 : 'Cash Customer';
@@ -3501,8 +3644,8 @@ class _HomeShellState extends State<HomeShell> {
 
                                           setLocal(() => sheetBusy = true);
 
-                                          final cleanSum = cleanItems
-                                              .fold<double>(
+                                          final cleanSum =
+                                              cleanItems.fold<double>(
                                                   0,
                                                   (s, e) =>
                                                       s +
@@ -3515,39 +3658,49 @@ class _HomeShellState extends State<HomeShell> {
                                               .clamp(0.0, double.infinity);
                                           final cleanTotal =
                                               _exact2(cleanBefore);
-                                          const cleanRound = 0.0;
 
-                                          final finalPartyId = effectiveWalkIn
-                                              ? 'walk_in'
-                                              : (partyId ?? 'walk_in');
-                                          final finalPartyName = effectiveWalkIn
-                                              ? (pq.isNotEmpty
-                                                  ? pq
-                                                  : 'Cash Customer')
-                                              : partyObj['name'].toString();
+                                          final finalPartyId = shopTransferMode
+                                              ? kShopPartyId
+                                              : (effectiveWalkIn
+                                                  ? 'walk_in'
+                                                  : (partyId ?? 'walk_in'));
+                                          final finalPartyName =
+                                              shopTransferMode
+                                                  ? kShopPartyName
+                                                  : (effectiveWalkIn
+                                                      ? (pq.isNotEmpty
+                                                          ? pq
+                                                          : 'Cash Customer')
+                                                      : partyObj['name']
+                                                          .toString());
 
                                           final nowMs = DateTime.now()
                                               .millisecondsSinceEpoch;
-                                          final billNo =
-                                              'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}';
+                                          final docNo = shopTransferMode
+                                              ? 'SHP-${d.nextShopSeq.toString().padLeft(4, '0')}'
+                                              : 'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}';
+
                                           final JsonMap inv = {
-                                            'id': 'inv_$nowMs',
+                                            'id':
+                                                '${shopTransferMode ? 'shp' : 'inv'}_$nowMs',
                                             'createdAtMs': nowMs,
                                             'updatedAtMs': nowMs,
                                             'status': 'active',
                                             'docType': docType,
-                                            'billNo': billNo,
+                                            'billNo': docNo,
                                             'biltyNo': biltyCtrl.text.trim(),
                                             'partyId': finalPartyId,
                                             'partyName': finalPartyName,
-                                            'partyPhone':
-                                                partyObj['phone']?.toString() ??
-                                                    '',
+                                            'partyPhone': shopTransferMode
+                                                ? ''
+                                                : (partyObj['phone']
+                                                        ?.toString() ??
+                                                    ''),
                                             'date': billDateIso,
                                             'items': cleanItems,
                                             'discount': discount,
                                             'transport': transport,
-                                            'roundOff': cleanRound,
+                                            'roundOff': 0.0,
                                             'grandTotal': cleanTotal,
                                             'previousBalance': prevBalance,
                                             'netPayable': _exact2(
@@ -3563,7 +3716,8 @@ class _HomeShellState extends State<HomeShell> {
                                           final updatedRates =
                                               Map<String, JsonMap>.from(
                                                   d.partyLastRates);
-                                          if (!effectiveWalkIn) {
+                                          if (!shopTransferMode &&
+                                              !effectiveWalkIn) {
                                             for (final it in cleanItems) {
                                               if (it['manual'] == true) {
                                                 continue;
@@ -3574,25 +3728,28 @@ class _HomeShellState extends State<HomeShell> {
                                             }
                                           }
 
-                                          final updatedParties = effectiveWalkIn
-                                              ? d.parties
-                                              : (List<JsonMap>.from(d.parties)
-                                                  ..removeWhere((p) =>
-                                                      p['id'].toString() ==
-                                                      finalPartyId)
-                                                  ..insert(0, {
-                                                    ...partyObj,
-                                                    'updatedAtMs': nowMs,
-                                                  }));
+                                          final updatedParties =
+                                              (shopTransferMode ||
+                                                      effectiveWalkIn)
+                                                  ? d.parties
+                                                  : (List<JsonMap>.from(
+                                                      d.parties)
+                                                    ..removeWhere((p) =>
+                                                        p['id'].toString() ==
+                                                        finalPartyId)
+                                                    ..insert(0, {
+                                                      ...partyObj,
+                                                      'updatedAtMs': nowMs,
+                                                    }));
 
-                                          final updatedQuotes =
-                                              loadedDraftId == null
-                                                  ? d.quotations
-                                                  : d.quotations
-                                                      .where((e) =>
-                                                          e['id']?.toString() !=
-                                                          loadedDraftId)
-                                                      .toList();
+                                          final updatedQuotes = (shopTransferMode ||
+                                                  loadedDraftId == null)
+                                              ? d.quotations
+                                              : d.quotations
+                                                  .where((e) =>
+                                                      e['id']?.toString() !=
+                                                      loadedDraftId)
+                                                  .toList();
 
                                           await _save(
                                             _withLog(
@@ -3602,10 +3759,16 @@ class _HomeShellState extends State<HomeShell> {
                                                 invoices: [inv, ...d.invoices],
                                                 quotations: updatedQuotes,
                                                 partyLastRates: updatedRates,
-                                                nextInvoiceSeq:
-                                                    d.nextInvoiceSeq + 1,
+                                                nextInvoiceSeq: shopTransferMode
+                                                    ? d.nextInvoiceSeq
+                                                    : d.nextInvoiceSeq + 1,
+                                                nextShopSeq: shopTransferMode
+                                                    ? d.nextShopSeq + 1
+                                                    : d.nextShopSeq,
                                               ),
-                                              'Created $billNo for $finalPartyName (${fmtINR(cleanTotal)})',
+                                              shopTransferMode
+                                                  ? 'Shop Transfer $docNo (${fmtINR(cleanTotal)})'
+                                                  : 'Created $docNo for $finalPartyName (${fmtINR(cleanTotal)})',
                                             ),
                                             previousData: d,
                                           );
@@ -3620,11 +3783,15 @@ class _HomeShellState extends State<HomeShell> {
                                                 .maybePop();
                                           }
                                         },
-                                  icon: const Icon(Icons.print_rounded),
+                                  icon: Icon(shopTransferMode
+                                      ? Icons.local_shipping_rounded
+                                      : Icons.print_rounded),
                                   label: Text(
                                     sheetBusy
                                         ? 'Saving...'
-                                        : 'Save & Print 2× A5',
+                                        : (shopTransferMode
+                                            ? 'Save & Print Challan'
+                                            : 'Save & Print 2× A5'),
                                   ),
                                 ),
                               ),
@@ -3663,10 +3830,14 @@ class _HomeShellState extends State<HomeShell> {
     final todayIso = DateFormat('yyyy-MM-dd').format(now);
     final todayDisp = DateFormat('dd-MM-yyyy').format(now);
     final mKey = d.currentMonthKey;
-    final todayActiveBills = d.invoices
-        .where((i) => !BusinessData.isCancelled(i) && i['date'] == todayIso)
+
+    final todayMarketBills = d.invoices
+        .where((i) =>
+            !BusinessData.isCancelled(i) &&
+            !BusinessData.isShopTransfer(i) &&
+            i['date'] == todayIso)
         .toList();
-    final todaySales = todayActiveBills.fold<double>(
+    final todaySales = todayMarketBills.fold<double>(
       0,
       (s, i) => s + ((i['grandTotal'] as num?)?.toDouble() ?? 0),
     );
@@ -3674,11 +3845,13 @@ class _HomeShellState extends State<HomeShell> {
         .where((p) => p['date'] == todayIso)
         .fold<double>(0, (s, p) => s + ((p['amount'] as num?)?.toDouble() ?? 0));
 
-    final monthBills = d.invoices
-        .where((i) => (i['date']?.toString() ?? '').startsWith(mKey))
+    final monthMarketBills = d.invoices
+        .where((i) =>
+            !BusinessData.isShopTransfer(i) &&
+            (i['date']?.toString() ?? '').startsWith(mKey))
         .toList();
     final monthCancelled =
-        monthBills.where((i) => BusinessData.isCancelled(i)).length;
+        monthMarketBills.where((i) => BusinessData.isCancelled(i)).length;
     final totalPending = d.parties.fold<double>(
       0,
       (s, p) {
@@ -3686,6 +3859,31 @@ class _HomeShellState extends State<HomeShell> {
         return s + (b > 0 ? b : 0);
       },
     );
+
+    final todayShopBills = d.invoices
+        .where((i) =>
+            !BusinessData.isCancelled(i) &&
+            BusinessData.isShopTransfer(i) &&
+            i['date'] == todayIso)
+        .toList();
+    final todayShopQty = todayShopBills.fold<int>(0, (s, i) {
+      final items = (i['items'] as List?) ?? const [];
+      return s +
+          items.fold<int>(
+              0, (q, e) => q + (((e as Map)['qty'] as num?)?.toInt() ?? 0));
+    });
+    final todayShopValue = todayShopBills.fold<double>(
+      0,
+      (s, i) => s + ((i['grandTotal'] as num?)?.toDouble() ?? 0),
+    );
+    final monthShopChallans = d.invoices
+        .where((i) =>
+            !BusinessData.isCancelled(i) &&
+            BusinessData.isShopTransfer(i) &&
+            (i['date']?.toString() ?? '').startsWith(mKey))
+        .length;
+    final monthShopQty = d.monthShopTransferQty(mKey);
+    final monthShopValue = d.monthShopTransferValue(mKey);
 
     final overdueParties = d.parties
         .where((p) =>
@@ -3721,11 +3919,50 @@ class _HomeShellState extends State<HomeShell> {
                 ],
               ),
               const SizedBox(height: 8),
-              Text(
-                'Today Bills: ${todayActiveBills.length} | Sales: ${fmtINR(todaySales)} | Collected: ${fmtINR(todayPaid)}',
+              GlassCard(
+                radius: 14,
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '1. Market / Wholesale (SPT)',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w800, color: kSkyDark),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Today: ${todayMarketBills.length} bills | Sales: ${fmtINR(todaySales)} | Collected: ${fmtINR(todayPaid)}',
+                    ),
+                    Text(
+                      'Month ($mKey): ${monthMarketBills.length} bills ($monthCancelled cancelled) | Net ${fmtINR(d.monthSales(mKey))}',
+                    ),
+                  ],
+                ),
               ),
-              Text(
-                'Monthly ($mKey): ${monthBills.length} bills ($monthCancelled cancelled) | Net ${fmtINR(d.monthSales(mKey))}',
+              const SizedBox(height: 8),
+              GlassCard(
+                radius: 14,
+                borderColor: const Color(0xFFA7F3D0),
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '2. Godown → Shop Transfer (SHP · Separate)',
+                      style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF047857)),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Today: ${todayShopBills.length} challan | $todayShopQty pcs | ${fmtINR(todayShopValue)}',
+                    ),
+                    Text(
+                      'Month ($mKey): $monthShopChallans challan | $monthShopQty pcs | ${fmtINR(monthShopValue)}',
+                    ),
+                  ],
+                ),
               ),
               if (overdueParties.isNotEmpty) ...[
                 const SizedBox(height: 10),
@@ -3773,14 +4010,20 @@ class _HomeShellState extends State<HomeShell> {
                   final bytes = await buildClosingSummaryPdfBytes(
                     closingDateIso: todayIso,
                     monthKey: mKey,
-                    todayBillsCount: todayActiveBills.length,
+                    todayBillsCount: todayMarketBills.length,
                     todaySales: todaySales,
                     todayPaid: todayPaid,
-                    monthBillsCount: monthBills.length,
+                    monthBillsCount: monthMarketBills.length,
                     monthCancelledCount: monthCancelled,
                     monthNetSales: d.monthSales(mKey),
                     monthCollected: d.monthCollected(mKey),
                     totalPendingReceivable: totalPending,
+                    todayShopChallans: todayShopBills.length,
+                    todayShopQty: todayShopQty,
+                    todayShopValue: todayShopValue,
+                    monthShopChallans: monthShopChallans,
+                    monthShopQty: monthShopQty,
+                    monthShopValue: monthShopValue,
                   );
                   await Printing.sharePdf(
                     bytes: bytes,
@@ -3988,6 +4231,11 @@ class _HomeShellState extends State<HomeShell> {
                         _permanentDeleteCancelled(context, data, inv),
                     onEditInvoice: editInvoiceWithPin,
                     onOpenNewBill: () => _openCreateInvoiceSheet(context, data),
+                    onOpenShopTransfer: () => _openCreateInvoiceSheet(
+                      context,
+                      data,
+                      shopTransferMode: true,
+                    ),
                     onOpenClosing: () => _showClosingSheet(context, data),
                     onGoTab: (i) => setState(() => _tab = i),
                   ),
@@ -4025,133 +4273,121 @@ class _HomeShellState extends State<HomeShell> {
                   extendBody: true,
                   appBar: PreferredSize(
                     preferredSize: const Size.fromHeight(62),
-                    child: ClipRect(
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.centerLeft,
-                              end: Alignment.centerRight,
-                              colors: [
-                                Colors.white.withOpacity(0.84),
-                                kSkyLight.withOpacity(0.78),
-                                kSkyTint.withOpacity(0.70),
-                              ],
-                            ),
-                            border: Border(
-                              bottom: BorderSide(
-                                color: Colors.white.withOpacity(0.92),
-                              ),
-                            ),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            Colors.white.withOpacity(0.95),
+                            kSkyLight.withOpacity(0.93),
+                            kSkyTint.withOpacity(0.88),
+                          ],
+                        ),
+                        border: Border(
+                          bottom: BorderSide(
+                            color: Colors.white.withOpacity(0.96),
                           ),
-                          child: SafeArea(
-                            bottom: false,
-                            child: Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 34,
-                                    height: 34,
-                                    decoration: BoxDecoration(
-                                      gradient: const LinearGradient(
-                                        colors: [Color(0xFF38BDF8), kSkyDark],
-                                      ),
-                                      borderRadius: BorderRadius.circular(11),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: kSkyPrimary.withOpacity(0.25),
-                                          blurRadius: 8,
-                                          offset: const Offset(0, 3),
-                                        ),
-                                      ],
+                        ),
+                      ),
+                      child: SafeArea(
+                        bottom: false,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 34,
+                                height: 34,
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [Color(0xFF38BDF8), kSkyDark],
+                                  ),
+                                  borderRadius: BorderRadius.circular(11),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: kSkyPrimary.withOpacity(0.25),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 3),
                                     ),
-                                    child: const Icon(Icons.handyman_rounded,
-                                        size: 18, color: Colors.white),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Text(
-                                          _saving
-                                              ? '$kFirmName (Saving...)'
-                                              : kFirmName,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 15.5,
-                                            color: kInkDark,
-                                          ),
-                                        ),
-                                        Text(
-                                          '${widget.roleLabel} · ${data.stock.length} SKU · $syncLabel',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            color: _saving
-                                                ? kSkyDark
-                                                : ((fromCache ||
-                                                        effectivePending > 0)
-                                                    ? const Color(0xFFB45309)
-                                                    : const Color(0xFF0F766E)),
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Quotations / Drafts',
-                                    icon: Badge(
-                                      isLabelVisible:
-                                          data.quotations.isNotEmpty,
-                                      label: Text('${data.quotations.length}'),
-                                      child: const Icon(
-                                        Icons.request_quote_outlined,
-                                        size: 20,
-                                        color: kSkyDark,
-                                      ),
-                                    ),
-                                    onPressed: () =>
-                                        _showQuotationsSheet(context, data),
-                                  ),
-                                  IconButton(
-                                    icon: Icon(
-                                      data.muteSound
-                                          ? Icons.volume_off_rounded
-                                          : Icons.volume_up_rounded,
-                                      size: 20,
-                                      color: data.muteSound
-                                          ? kInkMuted
-                                          : kSkyDark,
-                                    ),
-                                    tooltip: data.muteSound
-                                        ? 'Unmute Sound'
-                                        : 'Mute Sound',
-                                    onPressed: () {
-                                      final next = !data.muteSound;
-                                      CounterFeedback.soundEnabled = !next;
-                                      _save(data.copyWith(muteSound: next),
-                                          previousData: data);
-                                    },
-                                  ),
-                                  IconButton(
-                                    icon: const Icon(Icons.more_vert_rounded,
-                                        color: kInkDark),
-                                    tooltip: 'More Tools',
-                                    onPressed: () =>
-                                        _showMoreSheet(context, data),
-                                  ),
-                                ],
+                                  ],
+                                ),
+                                child: const Icon(Icons.handyman_rounded,
+                                    size: 18, color: Colors.white),
                               ),
-                            ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      _saving
+                                          ? '$kFirmName (Saving...)'
+                                          : kFirmName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15.5,
+                                        color: kInkDark,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${widget.roleLabel} · ${data.stock.length} SKU · $syncLabel',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        color: _saving
+                                            ? kSkyDark
+                                            : ((fromCache ||
+                                                    effectivePending > 0)
+                                                ? const Color(0xFFB45309)
+                                                : const Color(0xFF0F766E)),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Quotations / Drafts',
+                                icon: Badge(
+                                  isLabelVisible: data.quotations.isNotEmpty,
+                                  label: Text('${data.quotations.length}'),
+                                  child: const Icon(
+                                    Icons.request_quote_outlined,
+                                    size: 20,
+                                    color: kSkyDark,
+                                  ),
+                                ),
+                                onPressed: () =>
+                                    _showQuotationsSheet(context, data),
+                              ),
+                              IconButton(
+                                icon: Icon(
+                                  data.muteSound
+                                      ? Icons.volume_off_rounded
+                                      : Icons.volume_up_rounded,
+                                  size: 20,
+                                  color: data.muteSound ? kInkMuted : kSkyDark,
+                                ),
+                                tooltip: data.muteSound
+                                    ? 'Unmute Sound'
+                                    : 'Mute Sound',
+                                onPressed: () {
+                                  final next = !data.muteSound;
+                                  CounterFeedback.soundEnabled = !next;
+                                  _save(data.copyWith(muteSound: next),
+                                      previousData: data);
+                                },
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.more_vert_rounded,
+                                    color: kInkDark),
+                                tooltip: 'More Tools',
+                                onPressed: () => _showMoreSheet(context, data),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -4162,21 +4398,9 @@ class _HomeShellState extends State<HomeShell> {
                       padding: EdgeInsets.only(
                         top: MediaQuery.of(context).padding.top + 62,
                       ),
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 190),
-                        switchInCurve: Curves.easeOutCubic,
-                        transitionBuilder: (child, anim) => FadeTransition(
-                          opacity: anim,
-                          child: ScaleTransition(
-                            scale: Tween<double>(begin: 0.985, end: 1.0)
-                                .animate(anim),
-                            child: child,
-                          ),
-                        ),
-                        child: KeyedSubtree(
-                          key: ValueKey(_tab),
-                          child: pages[_tab],
-                        ),
+                      child: IndexedStack(
+                        index: _tab,
+                        children: pages,
                       ),
                     ),
                   ),
