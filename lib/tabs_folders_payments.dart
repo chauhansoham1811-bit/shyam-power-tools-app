@@ -21,7 +21,9 @@ int? _avgCollectionDays(BusinessData d, String partyId) {
       .toList()
     ..sort();
   final pays = d.payments
-      .where((p) => p['partyId'] == partyId)
+      .where((p) =>
+          p['partyId'] == partyId &&
+          ((p['amount'] as num?)?.toDouble() ?? 0) > 0)
       .map((p) => DateTime.tryParse(p['date']?.toString() ?? ''))
       .whereType<DateTime>()
       .toList()
@@ -73,14 +75,26 @@ Future<Uint8List> _buildPartyStatementPdf({
   }
   for (final p in data.payments) {
     if (p['partyId'] != partyId) continue;
-    entries.add({
-      'date': p['date']?.toString() ?? '',
-      'ref': p['mode']?.toString() ?? 'Cash',
-      'desc':
-          'Payment${(p['note']?.toString().isNotEmpty ?? false) ? ' - ${p['note']}' : ''}',
-      'debit': 0.0,
-      'credit': _round2((p['amount'] as num?)?.toDouble() ?? 0),
-    });
+    final amt = _round2((p['amount'] as num?)?.toDouble() ?? 0);
+    final note = p['note']?.toString() ?? '';
+    if (amt < 0) {
+      entries.add({
+        'date': p['date']?.toString() ?? '',
+        'ref': 'REFUND',
+        'desc':
+            'Advance Refund (${p['mode'] ?? 'Cash'})${note.isNotEmpty ? ' - $note' : ''}',
+        'debit': amt.abs(),
+        'credit': 0.0,
+      });
+    } else {
+      entries.add({
+        'date': p['date']?.toString() ?? '',
+        'ref': p['mode']?.toString() ?? 'Cash',
+        'desc': 'Payment${note.isNotEmpty ? ' - $note' : ''}',
+        'debit': 0.0,
+        'credit': amt,
+      });
+    }
   }
   for (final c in data.creditNotes) {
     if (c['partyId'] != partyId) continue;
@@ -121,7 +135,11 @@ Future<Uint8List> _buildPartyStatementPdf({
     ]);
   }
 
-  pw.Widget tblCell(String text, {bool bold = false, pw.TextAlign align = pw.TextAlign.left}) {
+  pw.Widget tblCell(
+    String text, {
+    bool bold = false,
+    pw.TextAlign align = pw.TextAlign.left,
+  }) {
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
       child: pw.Text(
@@ -515,18 +533,18 @@ class _FoldersTabState extends State<FoldersTab> {
   Future<void> _deleteParty(BuildContext context, JsonMap p) async {
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: Text('Remove ${p['name']}?'),
         content: const Text(
           'Party folder will be removed from the list. You can tap Undo right after.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Remove'),
           ),
         ],
@@ -557,7 +575,7 @@ class _FoldersTabState extends State<FoldersTab> {
 
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: Text(existing == null ? 'Add New Party' : 'Edit Party'),
         content: SingleChildScrollView(
           child: Column(
@@ -614,11 +632,11 @@ class _FoldersTabState extends State<FoldersTab> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Save'),
           ),
         ],
@@ -649,353 +667,666 @@ class _FoldersTabState extends State<FoldersTab> {
 
   void _openPartyFolderSheet(BuildContext context, JsonMap party) {
     final partyId = party['id'].toString();
-    final d = widget.data;
-    final bal = d.partyBalance(partyId);
-    final partyBills =
-        d.invoices.where((i) => i['partyId'] == partyId).toList();
-    final partyPays =
-        d.payments.where((p) => p['partyId'] == partyId).toList();
-    final partyCns =
-        d.creditNotes.where((c) => c['partyId'] == partyId).toList();
+    BusinessData currentData = widget.data;
+    bool busy = false;
 
     showGlassSheet(
       context: context,
       isScrollControlled: true,
-      builder: (_) => SizedBox(
-        height: MediaQuery.of(context).size.height * 0.86,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (innerCtx, setLocal) {
+          final bal = currentData.partyBalance(partyId);
+          final partyBills = currentData.invoices
+              .where((i) => i['partyId'] == partyId)
+              .toList();
+          final partyPays = currentData.payments
+              .where((p) => p['partyId'] == partyId)
+              .toList();
+          final partyCns = currentData.creditNotes
+              .where((c) => c['partyId'] == partyId)
+              .toList();
+
+          return SizedBox(
+            height: MediaQuery.of(innerCtx).size.height * 0.88,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          party['name'].toString(),
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: kInkDark,
-                          ),
-                        ),
-                        Text(
-                          bal > 0
-                              ? 'Pending Due: ${fmtINR(bal)}'
-                              : (bal < 0
-                                  ? 'Advance / Credit: ${fmtINR(bal.abs())}'
-                                  : 'Settled (₹0)'),
-                          style: TextStyle(
-                            fontWeight: FontWeight.w800,
-                            color: bal > 0
-                                ? const Color(0xFFB45309)
-                                : const Color(0xFF047857),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Share Statement PDF',
-                    icon: const Icon(Icons.picture_as_pdf_rounded,
-                        color: kSkyDark),
-                    onPressed: () async {
-                      final bytes = await _buildPartyStatementPdf(
-                        data: d,
-                        party: party,
-                      );
-                      final safeName = party['name']
-                          .toString()
-                          .replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_');
-                      await Printing.sharePdf(
-                        bytes: bytes,
-                        filename:
-                            'statement_${safeName}_${DateFormat('yyyyMMdd').format(DateTime.now())}.pdf',
-                      );
-                    },
-                  ),
-                  IconButton(
-                    tooltip: 'WhatsApp',
-                    icon: const Icon(Icons.chat_rounded,
-                        color: Color(0xFF059669)),
-                    onPressed: () => openWhatsAppDirect(
-                      context: context,
-                      phoneRaw: party['phone']?.toString() ?? '',
-                      message: buildStylishWhatsAppReminder(
-                        partyName: party['name'].toString(),
-                        balance: bal,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF059669),
-                      ),
-                      onPressed: () {
-                        Navigator.pop(context);
-                        _showAddPaymentDialog(
-                          context,
-                          d,
-                          widget.onSave,
-                          initialPartyId: partyId,
-                        );
-                      },
-                      icon: const Icon(Icons.payments_rounded, size: 17),
-                      label: const Text('Add Payment'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        Navigator.pop(context);
-                        _showAddCreditNoteDialog(
-                          context,
-                          d,
-                          widget.onSave,
-                          initialPartyId: partyId,
-                        );
-                      },
-                      icon: const Icon(Icons.assignment_return_rounded,
-                          size: 17),
-                      label: const Text('Credit Note'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Expanded(
-                child: DefaultTabController(
-                  length: 3,
-                  child: Column(
+                  Row(
                     children: [
-                      TabBar(
-                        labelColor: kSkyDark,
-                        indicatorColor: kSkyPrimary,
-                        tabs: [
-                          Tab(text: 'Bills (${partyBills.length})'),
-                          Tab(text: 'Payments (${partyPays.length})'),
-                          Tab(text: 'Returns (${partyCns.length})'),
-                        ],
-                      ),
                       Expanded(
-                        child: TabBarView(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            partyBills.isEmpty
-                                ? const Center(child: Text('No bills yet.'))
-                                : ListView.builder(
-                                    itemCount: partyBills.length,
-                                    itemBuilder: (_, i) {
-                                      final inv = partyBills[i];
-                                      final cancelled =
-                                          BusinessData.isCancelled(inv);
-                                      return ListTile(
-                                        dense: true,
-                                        title: Text(
-                                          '${inv['billNo']} · ${fmtINR((inv['grandTotal'] as num?) ?? 0)}',
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            decoration: cancelled
-                                                ? TextDecoration.lineThrough
-                                                : null,
-                                          ),
-                                        ),
-                                        subtitle: Text(
-                                          '${inv['date']}${cancelled ? ' · CANCELLED' : ''}',
-                                        ),
-                                        trailing: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            IconButton(
-                                              icon: const Icon(
-                                                  Icons.preview_rounded,
-                                                  size: 19,
-                                                  color: kSkyDark),
-                                              onPressed: () =>
-                                                  openInvoicePreviewDialog(
-                                                context,
-                                                inv,
-                                              ),
-                                            ),
-                                            if (!cancelled &&
-                                                widget.onEditInvoice != null)
-                                              IconButton(
-                                                icon: const Icon(
-                                                    Icons.edit_outlined,
-                                                    size: 19,
-                                                    color: kSkyPrimary),
-                                                onPressed: () {
-                                                  Navigator.pop(context);
-                                                  widget.onEditInvoice!(inv);
-                                                },
-                                              ),
-                                            if (cancelled &&
-                                                widget.onReopenInvoice != null)
-                                              IconButton(
-                                                icon: const Icon(
-                                                    Icons.restore_rounded,
-                                                    size: 19,
-                                                    color: Color(0xFF047857)),
-                                                onPressed: () {
-                                                  Navigator.pop(context);
-                                                  widget.onReopenInvoice!(inv);
-                                                },
-                                              ),
-                                            if (cancelled)
-                                              IconButton(
-                                                icon: const Icon(
-                                                    Icons.delete_forever,
-                                                    size: 19,
-                                                    color: Colors.redAccent),
-                                                onPressed: () {
-                                                  Navigator.pop(context);
-                                                  widget.onDeleteCancelled(inv);
-                                                },
-                                              )
-                                            else
-                                              IconButton(
-                                                icon: const Icon(
-                                                    Icons.block_rounded,
-                                                    size: 19,
-                                                    color: Colors.redAccent),
-                                                onPressed: () {
-                                                  Navigator.pop(context);
-                                                  widget.onCancelInvoice(
-                                                    inv,
-                                                    'Cancelled from folder',
-                                                  );
-                                                },
-                                              ),
-                                          ],
-                                        ),
-                                      );
-                                    },
-                                  ),
-                            partyPays.isEmpty
-                                ? const Center(child: Text('No payments yet.'))
-                                : ListView.builder(
-                                    itemCount: partyPays.length,
-                                    itemBuilder: (_, i) {
-                                      final p = partyPays[i];
-                                      return ListTile(
-                                        dense: true,
-                                        title: Text(
-                                          '${fmtINR((p['amount'] as num?) ?? 0)} (${p['mode'] ?? 'Cash'})',
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            color: Color(0xFF047857),
-                                          ),
-                                        ),
-                                        subtitle: Text(
-                                          '${p['date']}${(p['note']?.toString().isNotEmpty ?? false) ? ' · ${p['note']}' : ''}',
-                                        ),
-                                      );
-                                    },
-                                  ),
-                            partyCns.isEmpty
-                                ? const Center(
-                                    child: Text('No credit notes yet.'))
-                                : ListView.builder(
-                                    itemCount: partyCns.length,
-                                    itemBuilder: (_, i) {
-                                      final c = partyCns[i];
-                                      return ListTile(
-                                        dense: true,
-                                        title: Text(
-                                          fmtINR((c['amount'] as num?) ?? 0),
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                            color: kSkyDark,
-                                          ),
-                                        ),
-                                        subtitle: Text(
-                                          '${c['date']} · ${c['reason'] ?? ''}',
-                                        ),
-                                      );
-                                    },
-                                  ),
+                            Text(
+                              party['name'].toString(),
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: kInkDark,
+                              ),
+                            ),
+                            Text(
+                              bal > 0
+                                  ? 'Pending Due: ${fmtINR(bal)}'
+                                  : (bal < 0
+                                      ? 'Advance / Credit: ${fmtINR(bal.abs())}'
+                                      : 'Settled (₹0)'),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: bal > 0
+                                    ? const Color(0xFFB45309)
+                                    : const Color(0xFF047857),
+                              ),
+                            ),
                           ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Share Statement PDF',
+                        icon: const Icon(Icons.picture_as_pdf_rounded,
+                            color: kSkyDark),
+                        onPressed: () async {
+                          final bytes = await _buildPartyStatementPdf(
+                            data: currentData,
+                            party: party,
+                          );
+                          final safeName = party['name']
+                              .toString()
+                              .replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_');
+                          await Printing.sharePdf(
+                            bytes: bytes,
+                            filename:
+                                'statement_${safeName}_${DateFormat('yyyyMMdd').format(DateTime.now())}.pdf',
+                          );
+                        },
+                      ),
+                      IconButton(
+                        tooltip: 'WhatsApp',
+                        icon: const Icon(Icons.chat_rounded,
+                            color: Color(0xFF059669)),
+                        onPressed: () => openWhatsAppDirect(
+                          context: innerCtx,
+                          phoneRaw: party['phone']?.toString() ?? '',
+                          message: buildStylishWhatsAppReminder(
+                            partyName: party['name'].toString(),
+                            balance: bal,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF059669),
+                          ),
+                          onPressed: busy
+                              ? null
+                              : () async {
+                                  final updated = await _showAddPaymentDialog(
+                                    innerCtx,
+                                    currentData,
+                                    widget.onSave,
+                                    initialPartyId: partyId,
+                                  );
+                                  if (updated != null && innerCtx.mounted) {
+                                    setLocal(() => currentData = updated);
+                                  }
+                                },
+                          icon: const Icon(Icons.payments_rounded, size: 17),
+                          label: const Text('Add Payment'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () async {
+                                  final updated =
+                                      await _showAddCreditNoteDialog(
+                                    innerCtx,
+                                    currentData,
+                                    widget.onSave,
+                                    initialPartyId: partyId,
+                                  );
+                                  if (updated != null && innerCtx.mounted) {
+                                    setLocal(() => currentData = updated);
+                                  }
+                                },
+                          icon: const Icon(Icons.assignment_return_rounded,
+                              size: 17),
+                          label: const Text('Credit Note'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (bal < 0) ...[
+                    const SizedBox(height: 8),
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFFFFBEB),
+                        foregroundColor: const Color(0xFFB45309),
+                        side: const BorderSide(color: Color(0xFFFDE68A)),
+                      ),
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              final updated = await _showRefundAdvanceDialog(
+                                innerCtx,
+                                currentData,
+                                widget.onSave,
+                                party: party,
+                                advanceAmount: bal.abs(),
+                              );
+                              if (updated != null && innerCtx.mounted) {
+                                setLocal(() => currentData = updated);
+                              }
+                            },
+                      icon: const Icon(Icons.currency_rupee_rounded, size: 17),
+                      label: Text(
+                        'Refund / Clear Advance (${fmtINR(bal.abs())})',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: DefaultTabController(
+                      length: 3,
+                      child: Column(
+                        children: [
+                          TabBar(
+                            labelColor: kSkyDark,
+                            indicatorColor: kSkyPrimary,
+                            tabs: [
+                              Tab(text: 'Bills (${partyBills.length})'),
+                              Tab(text: 'Payments (${partyPays.length})'),
+                              Tab(text: 'Returns (${partyCns.length})'),
+                            ],
+                          ),
+                          Expanded(
+                            child: TabBarView(
+                              children: [
+                                partyBills.isEmpty
+                                    ? const Center(child: Text('No bills yet.'))
+                                    : ListView.builder(
+                                        itemCount: partyBills.length,
+                                        itemBuilder: (_, i) {
+                                          final inv = partyBills[i];
+                                          final cancelled =
+                                              BusinessData.isCancelled(inv);
+                                          return ListTile(
+                                            dense: true,
+                                            title: Text(
+                                              '${inv['billNo']} · ${fmtINR((inv['grandTotal'] as num?) ?? 0)}',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                decoration: cancelled
+                                                    ? TextDecoration.lineThrough
+                                                    : null,
+                                              ),
+                                            ),
+                                            subtitle: Text(
+                                              '${inv['date']}${cancelled ? ' · CANCELLED' : ''}',
+                                            ),
+                                            trailing: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                IconButton(
+                                                  icon: const Icon(
+                                                      Icons.preview_rounded,
+                                                      size: 19,
+                                                      color: kSkyDark),
+                                                  onPressed: () =>
+                                                      openInvoicePreviewDialog(
+                                                    innerCtx,
+                                                    inv,
+                                                  ),
+                                                ),
+                                                if (!cancelled &&
+                                                    widget.onEditInvoice !=
+                                                        null)
+                                                  IconButton(
+                                                    icon: const Icon(
+                                                        Icons.edit_outlined,
+                                                        size: 19,
+                                                        color: kSkyPrimary),
+                                                    onPressed: () async {
+                                                      await Navigator.of(
+                                                              sheetCtx)
+                                                          .maybePop();
+                                                      widget
+                                                          .onEditInvoice!(inv);
+                                                    },
+                                                  ),
+                                                if (cancelled &&
+                                                    widget.onReopenInvoice !=
+                                                        null)
+                                                  IconButton(
+                                                    icon: const Icon(
+                                                        Icons.restore_rounded,
+                                                        size: 19,
+                                                        color:
+                                                            Color(0xFF047857)),
+                                                    onPressed: () async {
+                                                      await Navigator.of(
+                                                              sheetCtx)
+                                                          .maybePop();
+                                                      widget.onReopenInvoice!(
+                                                          inv);
+                                                    },
+                                                  ),
+                                                if (cancelled)
+                                                  IconButton(
+                                                    icon: const Icon(
+                                                        Icons.delete_forever,
+                                                        size: 19,
+                                                        color:
+                                                            Colors.redAccent),
+                                                    onPressed: () async {
+                                                      await Navigator.of(
+                                                              sheetCtx)
+                                                          .maybePop();
+                                                      widget.onDeleteCancelled(
+                                                          inv);
+                                                    },
+                                                  )
+                                                else
+                                                  IconButton(
+                                                    icon: const Icon(
+                                                        Icons.block_rounded,
+                                                        size: 19,
+                                                        color:
+                                                            Colors.redAccent),
+                                                    onPressed: () async {
+                                                      await Navigator.of(
+                                                              sheetCtx)
+                                                          .maybePop();
+                                                      widget.onCancelInvoice(
+                                                        inv,
+                                                        'Cancelled from folder',
+                                                      );
+                                                    },
+                                                  ),
+                                              ],
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                partyPays.isEmpty
+                                    ? const Center(
+                                        child: Text('No payments yet.'))
+                                    : ListView.builder(
+                                        itemCount: partyPays.length,
+                                        itemBuilder: (_, i) {
+                                          final p = partyPays[i];
+                                          final amt =
+                                              (p['amount'] as num?)?.toDouble() ??
+                                                  0;
+                                          final isRefund = amt < 0;
+                                          return ListTile(
+                                            dense: true,
+                                            title: Text(
+                                              isRefund
+                                                  ? 'Refund: ${fmtINR(amt.abs())} (${p['mode'] ?? 'Cash'})'
+                                                  : '${fmtINR(amt)} (${p['mode'] ?? 'Cash'})',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                color: isRefund
+                                                    ? const Color(0xFFB45309)
+                                                    : const Color(0xFF047857),
+                                              ),
+                                            ),
+                                            subtitle: Text(
+                                              '${p['date']}${(p['note']?.toString().isNotEmpty ?? false) ? ' · ${p['note']}' : ''}',
+                                            ),
+                                            trailing: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                if (!isRefund)
+                                                  IconButton(
+                                                    visualDensity:
+                                                        VisualDensity.compact,
+                                                    tooltip: 'Edit Payment',
+                                                    icon: const Icon(
+                                                      Icons.edit_outlined,
+                                                      size: 18,
+                                                      color: kSkyPrimary,
+                                                    ),
+                                                    onPressed: busy
+                                                        ? null
+                                                        : () async {
+                                                            final updated =
+                                                                await _showAddPaymentDialog(
+                                                              innerCtx,
+                                                              currentData,
+                                                              widget.onSave,
+                                                              initialPartyId:
+                                                                  partyId,
+                                                              existing: p,
+                                                            );
+                                                            if (updated !=
+                                                                    null &&
+                                                                innerCtx
+                                                                    .mounted) {
+                                                              setLocal(() =>
+                                                                  currentData =
+                                                                      updated);
+                                                            }
+                                                          },
+                                                  ),
+                                                IconButton(
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  tooltip: 'Delete Entry',
+                                                  icon: const Icon(
+                                                    Icons.delete_outline,
+                                                    size: 19,
+                                                    color: Colors.redAccent,
+                                                  ),
+                                                  onPressed: busy
+                                                      ? null
+                                                      : () async {
+                                                          final ok =
+                                                              await showGlassDialog<
+                                                                  bool>(
+                                                            context: innerCtx,
+                                                            builder:
+                                                                (dialogCtx) =>
+                                                                    AlertDialog(
+                                                              title: Text(isRefund
+                                                                  ? 'Delete Refund Entry?'
+                                                                  : 'Delete Payment Entry?'),
+                                                              content: Text(
+                                                                'Remove ${fmtINR(amt.abs())} (${p['mode'] ?? 'Cash'}) on ${p['date']}?',
+                                                              ),
+                                                              actions: [
+                                                                TextButton(
+                                                                  onPressed: () =>
+                                                                      Navigator.of(
+                                                                              dialogCtx)
+                                                                          .pop(
+                                                                              false),
+                                                                  child:
+                                                                      const Text(
+                                                                          'Cancel'),
+                                                                ),
+                                                                FilledButton(
+                                                                  style: FilledButton
+                                                                      .styleFrom(
+                                                                    backgroundColor:
+                                                                        Colors
+                                                                            .redAccent,
+                                                                  ),
+                                                                  onPressed: () =>
+                                                                      Navigator.of(
+                                                                              dialogCtx)
+                                                                          .pop(
+                                                                              true),
+                                                                  child:
+                                                                      const Text(
+                                                                          'Delete'),
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          );
+                                                          if (ok != true ||
+                                                              !innerCtx
+                                                                  .mounted) {
+                                                            return;
+                                                          }
+                                                          setLocal(
+                                                              () => busy = true);
+                                                          final nextPays =
+                                                              currentData
+                                                                  .payments
+                                                                  .where((e) =>
+                                                                      e['id'] !=
+                                                                      p['id'])
+                                                                  .toList();
+                                                          final nextData =
+                                                              currentData
+                                                                  .copyWith(
+                                                            payments: nextPays,
+                                                          );
+                                                          await widget.onSave(
+                                                              nextData);
+                                                          CounterFeedback
+                                                              .tapLight();
+                                                          if (innerCtx
+                                                              .mounted) {
+                                                            setLocal(() {
+                                                              currentData =
+                                                                  nextData;
+                                                              busy = false;
+                                                            });
+                                                          }
+                                                        },
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                partyCns.isEmpty
+                                    ? const Center(
+                                        child: Text('No credit notes yet.'))
+                                    : ListView.builder(
+                                        itemCount: partyCns.length,
+                                        itemBuilder: (_, i) {
+                                          final c = partyCns[i];
+                                          final amt =
+                                              (c['amount'] as num?)?.toDouble() ??
+                                                  0;
+                                          return ListTile(
+                                            dense: true,
+                                            title: Text(
+                                              fmtINR(amt),
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                                color: kSkyDark,
+                                              ),
+                                            ),
+                                            subtitle: Text(
+                                              '${c['date']} · ${c['reason'] ?? ''}',
+                                            ),
+                                            trailing: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                IconButton(
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  tooltip: 'Edit Credit Note',
+                                                  icon: const Icon(
+                                                    Icons.edit_outlined,
+                                                    size: 18,
+                                                    color: kSkyPrimary,
+                                                  ),
+                                                  onPressed: busy
+                                                      ? null
+                                                      : () async {
+                                                          final updated =
+                                                              await _showAddCreditNoteDialog(
+                                                            innerCtx,
+                                                            currentData,
+                                                            widget.onSave,
+                                                            initialPartyId:
+                                                                partyId,
+                                                            existing: c,
+                                                          );
+                                                          if (updated != null &&
+                                                              innerCtx
+                                                                  .mounted) {
+                                                            setLocal(() =>
+                                                                currentData =
+                                                                    updated);
+                                                          }
+                                                        },
+                                                ),
+                                                IconButton(
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  tooltip: 'Delete Credit Note',
+                                                  icon: const Icon(
+                                                    Icons.delete_outline,
+                                                    size: 19,
+                                                    color: Colors.redAccent,
+                                                  ),
+                                                  onPressed: busy
+                                                      ? null
+                                                      : () async {
+                                                          final ok =
+                                                              await showGlassDialog<
+                                                                  bool>(
+                                                            context: innerCtx,
+                                                            builder:
+                                                                (dialogCtx) =>
+                                                                    AlertDialog(
+                                                              title: const Text(
+                                                                  'Delete Credit Note?'),
+                                                              content: Text(
+                                                                'Remove ${fmtINR(amt)} (${c['reason'] ?? 'Return'}) on ${c['date']}?',
+                                                              ),
+                                                              actions: [
+                                                                TextButton(
+                                                                  onPressed: () =>
+                                                                      Navigator.of(
+                                                                              dialogCtx)
+                                                                          .pop(
+                                                                              false),
+                                                                  child:
+                                                                      const Text(
+                                                                          'Cancel'),
+                                                                ),
+                                                                FilledButton(
+                                                                  style: FilledButton
+                                                                      .styleFrom(
+                                                                    backgroundColor:
+                                                                        Colors
+                                                                            .redAccent,
+                                                                  ),
+                                                                  onPressed: () =>
+                                                                      Navigator.of(
+                                                                              dialogCtx)
+                                                                          .pop(
+                                                                              true),
+                                                                  child:
+                                                                      const Text(
+                                                                          'Delete'),
+                                                                ),
+                                                              ],
+                                                            ),
+                                                          );
+                                                          if (ok != true ||
+                                                              !innerCtx
+                                                                  .mounted) {
+                                                            return;
+                                                          }
+                                                          setLocal(
+                                                              () => busy = true);
+                                                          final nextCns =
+                                                              currentData
+                                                                  .creditNotes
+                                                                  .where((e) =>
+                                                                      e['id'] !=
+                                                                      c['id'])
+                                                                  .toList();
+                                                          final nextData =
+                                                              currentData
+                                                                  .copyWith(
+                                                            creditNotes:
+                                                                nextCns,
+                                                          );
+                                                          await widget.onSave(
+                                                              nextData);
+                                                          CounterFeedback
+                                                              .tapLight();
+                                                          if (innerCtx
+                                                              .mounted) {
+                                                            setLocal(() {
+                                                              currentData =
+                                                                  nextData;
+                                                              busy = false;
+                                                            });
+                                                          }
+                                                        },
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        },
+                                      ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
 }
 
-Future<void> _showAddPaymentDialog(
+Future<BusinessData?> _showRefundAdvanceDialog(
   BuildContext context,
   BusinessData data,
   Future<void> Function(BusinessData) onSave, {
-  String? initialPartyId,
+  required JsonMap party,
+  required double advanceAmount,
 }) async {
-  if (data.parties.isEmpty) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Add a party first in Folders tab.')),
-    );
-    return;
-  }
-  String partyId = initialPartyId ?? data.parties.first['id'].toString();
   String mode = 'Cash';
   DateTime selectedDate = todayDateOnly();
-  final amtCtrl = TextEditingController();
-  final noteCtrl = TextEditingController();
+  final amtCtrl = TextEditingController(
+    text: advanceAmount == advanceAmount.roundToDouble()
+        ? advanceAmount.toStringAsFixed(0)
+        : advanceAmount.toStringAsFixed(2),
+  );
+  final noteCtrl = TextEditingController(text: 'Advance Refunded');
 
   final ok = await showGlassDialog<bool>(
     context: context,
-    builder: (_) => StatefulBuilder(
+    builder: (dialogCtx) => StatefulBuilder(
       builder: (ctx, setLocal) => AlertDialog(
-        title: const Text('Receive Payment'),
+        title: const Text('Refund / Clear Advance'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              DropdownButtonFormField<String>(
-                value: data.parties.any((p) => p['id'].toString() == partyId)
-                    ? partyId
-                    : data.parties.first['id'].toString(),
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Party'),
-                items: data.parties
-                    .map((p) => DropdownMenuItem(
-                          value: p['id'].toString(),
-                          child: Text(
-                            p['name'].toString(),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ))
-                    .toList(),
-                onChanged: (v) => setLocal(() => partyId = v ?? partyId),
+              Text(
+                'Party: ${party['name']}\nCurrent Advance: ${fmtINR(advanceAmount)}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF047857),
+                ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               TextField(
                 controller: amtCtrl,
                 autofocus: true,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(labelText: 'Amount (₹)'),
+                decoration:
+                    const InputDecoration(labelText: 'Refund Amount (₹)'),
               ),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 value: mode,
-                decoration: const InputDecoration(labelText: 'Payment Mode'),
-                items: const ['Cash', 'UPI', 'Bank Transfer', 'Cheque']
+                decoration: const InputDecoration(labelText: 'Refund Mode'),
+                items: const ['Cash', 'UPI', 'Bank Transfer', 'Adjustment']
                     .map((m) => DropdownMenuItem(value: m, child: Text(m)))
                     .toList(),
                 onChanged: (v) => setLocal(() => mode = v ?? 'Cash'),
@@ -1023,27 +1354,239 @@ Future<void> _showAddPaymentDialog(
               const SizedBox(height: 8),
               TextField(
                 controller: noteCtrl,
-                decoration:
-                    const InputDecoration(labelText: 'Note / UTR (Optional)'),
+                decoration: const InputDecoration(labelText: 'Note'),
               ),
             ],
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Save Payment'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB45309),
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Confirm Refund'),
           ),
         ],
       ),
     ),
   );
+
+  final refundAmt = _round2(double.tryParse(amtCtrl.text.trim()) ?? 0);
+  if (ok != true || refundAmt <= 0) return null;
+
+  final nowMs = DateTime.now().millisecondsSinceEpoch;
+  final JsonMap entry = {
+    'id': 'ref_$nowMs',
+    'createdAtMs': nowMs,
+    'updatedAtMs': nowMs,
+    'type': 'refund',
+    'partyId': party['id'].toString(),
+    'partyName': party['name'].toString(),
+    'amount': -refundAmt,
+    'mode': mode,
+    'date': DateFormat('yyyy-MM-dd').format(selectedDate),
+    'note': noteCtrl.text.trim(),
+  };
+
+  final nextData = data.copyWith(payments: [entry, ...data.payments]);
+  CounterFeedback.billSaved();
+  await onSave(nextData);
+  return nextData;
+}
+
+Future<BusinessData?> _showAddPaymentDialog(
+  BuildContext context,
+  BusinessData data,
+  Future<void> Function(BusinessData) onSave, {
+  String? initialPartyId,
+  JsonMap? existing,
+}) async {
+  if (data.parties.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Add a party first in Folders tab.')),
+    );
+    return null;
+  }
+  String partyId = existing?['partyId']?.toString() ??
+      initialPartyId ??
+      data.parties.first['id'].toString();
+  String mode = existing?['mode']?.toString() ?? 'Cash';
+  const modes = ['Cash', 'UPI', 'Bank Transfer', 'Cheque'];
+  if (!modes.contains(mode)) mode = 'Cash';
+
+  DateTime selectedDate =
+      DateTime.tryParse(existing?['date']?.toString() ?? '') ?? todayDateOnly();
+  final existingAmt = (existing?['amount'] as num?)?.toDouble() ?? 0;
+  final amtCtrl = TextEditingController(
+    text: existing == null ? '' : existingAmt.toString(),
+  );
+  final noteCtrl =
+      TextEditingController(text: existing?['note']?.toString() ?? '');
+
+  final ok = await showGlassDialog<bool>(
+    context: context,
+    builder: (dialogCtx) => StatefulBuilder(
+      builder: (ctx, setLocal) {
+        final curBal = data.partyBalance(partyId);
+        final effectiveDue =
+            existing == null ? curBal : _round2(curBal + existingAmt);
+
+        return AlertDialog(
+          title: Text(existing == null ? 'Receive Payment' : 'Edit Payment'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: data.parties.any((p) => p['id'].toString() == partyId)
+                      ? partyId
+                      : data.parties.first['id'].toString(),
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Party'),
+                  items: data.parties
+                      .map((p) => DropdownMenuItem(
+                            value: p['id'].toString(),
+                            child: Text(
+                              p['name'].toString(),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ))
+                      .toList(),
+                  onChanged: existing != null
+                      ? null
+                      : (v) => setLocal(() => partyId = v ?? partyId),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      effectiveDue > 0
+                          ? 'Due: ${fmtINR(effectiveDue)}'
+                          : (effectiveDue < 0
+                              ? 'Advance: ${fmtINR(effectiveDue.abs())}'
+                              : 'Settled (₹0)'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: effectiveDue > 0
+                            ? const Color(0xFFB45309)
+                            : const Color(0xFF047857),
+                      ),
+                    ),
+                    if (effectiveDue > 0)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                        ),
+                        onPressed: () {
+                          amtCtrl.text =
+                              effectiveDue == effectiveDue.roundToDouble()
+                                  ? effectiveDue.toStringAsFixed(0)
+                                  : effectiveDue.toStringAsFixed(2);
+                        },
+                        child: const Text('Fill Full Due',
+                            style: TextStyle(fontSize: 11.5)),
+                      ),
+                  ],
+                ),
+                TextField(
+                  controller: amtCtrl,
+                  autofocus: true,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Amount (₹)'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: mode,
+                  decoration: const InputDecoration(labelText: 'Payment Mode'),
+                  items: modes
+                      .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                      .toList(),
+                  onChanged: (v) => setLocal(() => mode = v ?? 'Cash'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.calendar_today, size: 15),
+                  label: Text(
+                    'Date: ${DateFormat('dd-MM-yyyy').format(selectedDate)}',
+                  ),
+                  onPressed: () async {
+                    final today = todayDateOnly();
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate:
+                          selectedDate.isAfter(today) ? today : selectedDate,
+                      firstDate: DateTime(2024, 1, 1),
+                      lastDate: today,
+                    );
+                    if (picked != null && !isFutureDate(picked)) {
+                      setLocal(() => selectedDate = picked);
+                    }
+                  },
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: noteCtrl,
+                  decoration:
+                      const InputDecoration(labelText: 'Note / UTR (Optional)'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: Text(existing == null ? 'Save Payment' : 'Update'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
   final amount = _round2(double.tryParse(amtCtrl.text.trim()) ?? 0);
-  if (ok != true || amount <= 0) return;
+  if (ok != true || amount <= 0) return null;
+
+  final curBal = data.partyBalance(partyId);
+  final effectiveDue =
+      existing == null ? curBal : _round2(curBal + existingAmt);
+  final extraAdvance = _round2(amount - effectiveDue);
+
+  if (extraAdvance > 0 && context.mounted) {
+    CounterFeedback.warningMedium();
+    final confirmAdv = await showGlassDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Advance Warning!'),
+        content: Text(
+          'Entered amount (${fmtINR(amount)}) exceeds pending due (${fmtINR(effectiveDue > 0 ? effectiveDue : 0)}).\n\n${fmtINR(extraAdvance)} will be saved as Advance / Credit. Continue?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Save Anyway'),
+          ),
+        ],
+      ),
+    );
+    if (confirmAdv != true) return null;
+  }
 
   final party = data.parties.firstWhere(
     (p) => p['id'].toString() == partyId,
@@ -1051,8 +1594,8 @@ Future<void> _showAddPaymentDialog(
   );
   final nowMs = DateTime.now().millisecondsSinceEpoch;
   final JsonMap entry = {
-    'id': 'pay_$nowMs',
-    'createdAtMs': nowMs,
+    'id': existing?['id'] ?? 'pay_$nowMs',
+    'createdAtMs': existing?['createdAtMs'] ?? nowMs,
     'updatedAtMs': nowMs,
     'partyId': partyId,
     'partyName': party['name'].toString(),
@@ -1062,101 +1605,172 @@ Future<void> _showAddPaymentDialog(
     'note': noteCtrl.text.trim(),
   };
 
+  final nextPays = existing == null
+      ? [entry, ...data.payments]
+      : data.payments
+          .map((e) => e['id'] == existing['id'] ? entry : e)
+          .toList();
+  final nextData = data.copyWith(payments: nextPays);
+
   CounterFeedback.billSaved();
-  await onSave(data.copyWith(payments: [entry, ...data.payments]));
+  await onSave(nextData);
+  return nextData;
 }
 
-Future<void> _showAddCreditNoteDialog(
+Future<BusinessData?> _showAddCreditNoteDialog(
   BuildContext context,
   BusinessData data,
   Future<void> Function(BusinessData) onSave, {
   String? initialPartyId,
+  JsonMap? existing,
 }) async {
-  if (data.parties.isEmpty) return;
-  String partyId = initialPartyId ?? data.parties.first['id'].toString();
-  DateTime selectedDate = todayDateOnly();
-  final amtCtrl = TextEditingController();
-  final reasonCtrl = TextEditingController(text: 'Goods Return / Rate Diff');
+  if (data.parties.isEmpty) return null;
+  String partyId = existing?['partyId']?.toString() ??
+      initialPartyId ??
+      data.parties.first['id'].toString();
+  DateTime selectedDate =
+      DateTime.tryParse(existing?['date']?.toString() ?? '') ?? todayDateOnly();
+  final existingAmt = (existing?['amount'] as num?)?.toDouble() ?? 0;
+  final amtCtrl = TextEditingController(
+    text: existing == null ? '' : existingAmt.toString(),
+  );
+  final reasonCtrl = TextEditingController(
+    text: existing?['reason']?.toString() ?? 'Goods Return / Rate Diff',
+  );
 
   final ok = await showGlassDialog<bool>(
     context: context,
-    builder: (_) => StatefulBuilder(
-      builder: (ctx, setLocal) => AlertDialog(
-        title: const Text('Add Credit Note / Return'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DropdownButtonFormField<String>(
-                value: data.parties.any((p) => p['id'].toString() == partyId)
-                    ? partyId
-                    : data.parties.first['id'].toString(),
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Party'),
-                items: data.parties
-                    .map((p) => DropdownMenuItem(
-                          value: p['id'].toString(),
-                          child: Text(
-                            p['name'].toString(),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ))
-                    .toList(),
-                onChanged: (v) => setLocal(() => partyId = v ?? partyId),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: amtCtrl,
-                autofocus: true,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration:
-                    const InputDecoration(labelText: 'Credit Amount (₹)'),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: reasonCtrl,
-                decoration: const InputDecoration(labelText: 'Reason'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.calendar_today, size: 15),
-                label: Text(
-                  'Date: ${DateFormat('dd-MM-yyyy').format(selectedDate)}',
+    builder: (dialogCtx) => StatefulBuilder(
+      builder: (ctx, setLocal) {
+        final curBal = data.partyBalance(partyId);
+        final effectiveDue =
+            existing == null ? curBal : _round2(curBal + existingAmt);
+
+        return AlertDialog(
+          title: Text(existing == null
+              ? 'Add Credit Note / Return'
+              : 'Edit Credit Note'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: data.parties.any((p) => p['id'].toString() == partyId)
+                      ? partyId
+                      : data.parties.first['id'].toString(),
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Party'),
+                  items: data.parties
+                      .map((p) => DropdownMenuItem(
+                            value: p['id'].toString(),
+                            child: Text(
+                              p['name'].toString(),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ))
+                      .toList(),
+                  onChanged: existing != null
+                      ? null
+                      : (v) => setLocal(() => partyId = v ?? partyId),
                 ),
-                onPressed: () async {
-                  final today = todayDateOnly();
-                  final picked = await showDatePicker(
-                    context: ctx,
-                    initialDate:
-                        selectedDate.isAfter(today) ? today : selectedDate,
-                    firstDate: DateTime(2024, 1, 1),
-                    lastDate: today,
-                  );
-                  if (picked != null && !isFutureDate(picked)) {
-                    setLocal(() => selectedDate = picked);
-                  }
-                },
-              ),
-            ],
+                const SizedBox(height: 6),
+                Text(
+                  effectiveDue > 0
+                      ? 'Current Due: ${fmtINR(effectiveDue)}'
+                      : (effectiveDue < 0
+                          ? 'Current Advance: ${fmtINR(effectiveDue.abs())}'
+                          : 'Settled (₹0)'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: effectiveDue > 0
+                        ? const Color(0xFFB45309)
+                        : const Color(0xFF047857),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: amtCtrl,
+                  autofocus: true,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration:
+                      const InputDecoration(labelText: 'Credit Amount (₹)'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: reasonCtrl,
+                  decoration: const InputDecoration(labelText: 'Reason'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.calendar_today, size: 15),
+                  label: Text(
+                    'Date: ${DateFormat('dd-MM-yyyy').format(selectedDate)}',
+                  ),
+                  onPressed: () async {
+                    final today = todayDateOnly();
+                    final picked = await showDatePicker(
+                      context: ctx,
+                      initialDate:
+                          selectedDate.isAfter(today) ? today : selectedDate,
+                      firstDate: DateTime(2024, 1, 1),
+                      lastDate: today,
+                    );
+                    if (picked != null && !isFutureDate(picked)) {
+                      setLocal(() => selectedDate = picked);
+                    }
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Save Credit Note'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: Text(existing == null ? 'Save Credit Note' : 'Update'),
+            ),
+          ],
+        );
+      },
     ),
   );
   final amount = _round2(double.tryParse(amtCtrl.text.trim()) ?? 0);
-  if (ok != true || amount <= 0) return;
+  if (ok != true || amount <= 0) return null;
+
+  final curBal = data.partyBalance(partyId);
+  final effectiveDue =
+      existing == null ? curBal : _round2(curBal + existingAmt);
+  final extraAdvance = _round2(amount - effectiveDue);
+
+  if (extraAdvance > 0 && context.mounted) {
+    CounterFeedback.warningMedium();
+    final confirmAdv = await showGlassDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Advance Warning!'),
+        content: Text(
+          'Credit note (${fmtINR(amount)}) exceeds pending due (${fmtINR(effectiveDue > 0 ? effectiveDue : 0)}).\n\n${fmtINR(extraAdvance)} will show as Advance / Credit. Continue?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Save Anyway'),
+          ),
+        ],
+      ),
+    );
+    if (confirmAdv != true) return null;
+  }
 
   final party = data.parties.firstWhere(
     (p) => p['id'].toString() == partyId,
@@ -1164,8 +1778,8 @@ Future<void> _showAddCreditNoteDialog(
   );
   final nowMs = DateTime.now().millisecondsSinceEpoch;
   final JsonMap entry = {
-    'id': 'cn_$nowMs',
-    'createdAtMs': nowMs,
+    'id': existing?['id'] ?? 'cn_$nowMs',
+    'createdAtMs': existing?['createdAtMs'] ?? nowMs,
     'updatedAtMs': nowMs,
     'partyId': partyId,
     'partyName': party['name'].toString(),
@@ -1174,8 +1788,16 @@ Future<void> _showAddCreditNoteDialog(
     'date': DateFormat('yyyy-MM-dd').format(selectedDate),
   };
 
+  final nextCns = existing == null
+      ? [entry, ...data.creditNotes]
+      : data.creditNotes
+          .map((e) => e['id'] == existing['id'] ? entry : e)
+          .toList();
+  final nextData = data.copyWith(creditNotes: nextCns);
+
   CounterFeedback.billSaved();
-  await onSave(data.copyWith(creditNotes: [entry, ...data.creditNotes]));
+  await onSave(nextData);
+  return nextData;
 }
 
 class PaymentsTab extends StatefulWidget {
@@ -1402,17 +2024,31 @@ class _PaymentsTabState extends State<PaymentsTab> {
                               ],
                             ),
                           ),
-                          IconButton(
-                            tooltip: 'Receive Payment',
-                            icon: const Icon(Icons.add_circle_rounded,
-                                color: Color(0xFF059669)),
-                            onPressed: () => _showAddPaymentDialog(
-                              context,
-                              d,
-                              widget.onSave,
-                              initialPartyId: id,
+                          if (isAdvance)
+                            IconButton(
+                              tooltip: 'Refund Advance',
+                              icon: const Icon(Icons.currency_rupee_rounded,
+                                  color: Color(0xFFB45309)),
+                              onPressed: () => _showRefundAdvanceDialog(
+                                context,
+                                d,
+                                widget.onSave,
+                                party: p,
+                                advanceAmount: bal.abs(),
+                              ),
+                            )
+                          else
+                            IconButton(
+                              tooltip: 'Receive Payment',
+                              icon: const Icon(Icons.add_circle_rounded,
+                                  color: Color(0xFF059669)),
+                              onPressed: () => _showAddPaymentDialog(
+                                context,
+                                d,
+                                widget.onSave,
+                                initialPartyId: id,
+                              ),
                             ),
-                          ),
                           IconButton(
                             tooltip: 'WhatsApp Reminder',
                             icon: const Icon(Icons.chat_rounded,
@@ -1434,6 +2070,8 @@ class _PaymentsTabState extends State<PaymentsTab> {
 
                 if (_view == 'History') {
                   final pay = filteredPayments[i];
+                  final amt = (pay['amount'] as num?)?.toDouble() ?? 0;
+                  final isRefund = amt < 0;
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: GlassCard(
@@ -1446,10 +2084,14 @@ class _PaymentsTabState extends State<PaymentsTab> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  '${pay['partyName']} · ${fmtINR((pay['amount'] as num?) ?? 0)}',
-                                  style: const TextStyle(
+                                  isRefund
+                                      ? '${pay['partyName']} · Refund ${fmtINR(amt.abs())}'
+                                      : '${pay['partyName']} · ${fmtINR(amt)}',
+                                  style: TextStyle(
                                     fontWeight: FontWeight.w800,
-                                    color: Color(0xFF047857),
+                                    color: isRefund
+                                        ? const Color(0xFFB45309)
+                                        : const Color(0xFF047857),
                                   ),
                                 ),
                                 Text(
@@ -1462,26 +2104,45 @@ class _PaymentsTabState extends State<PaymentsTab> {
                               ],
                             ),
                           ),
+                          if (!isRefund)
+                            IconButton(
+                              tooltip: 'Edit Payment',
+                              icon: const Icon(Icons.edit_outlined,
+                                  size: 19, color: kSkyPrimary),
+                              onPressed: () => _showAddPaymentDialog(
+                                context,
+                                d,
+                                widget.onSave,
+                                initialPartyId: pay['partyId']?.toString(),
+                                existing: pay,
+                              ),
+                            ),
                           IconButton(
+                            tooltip: 'Delete Entry',
                             icon: const Icon(Icons.delete_outline,
                                 size: 20, color: Colors.redAccent),
                             onPressed: () async {
                               final ok = await showGlassDialog<bool>(
                                 context: context,
-                                builder: (_) => AlertDialog(
-                                  title: const Text('Delete Payment Entry?'),
+                                builder: (dialogCtx) => AlertDialog(
+                                  title: Text(isRefund
+                                      ? 'Delete Refund Entry?'
+                                      : 'Delete Payment Entry?'),
                                   content: Text(
-                                    'Remove ${fmtINR((pay['amount'] as num?) ?? 0)} payment for ${pay['partyName']}?',
+                                    'Remove ${fmtINR(amt.abs())} entry for ${pay['partyName']}?',
                                   ),
                                   actions: [
                                     TextButton(
                                       onPressed: () =>
-                                          Navigator.pop(context, false),
+                                          Navigator.of(dialogCtx).pop(false),
                                       child: const Text('Cancel'),
                                     ),
                                     FilledButton(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: Colors.redAccent,
+                                      ),
                                       onPressed: () =>
-                                          Navigator.pop(context, true),
+                                          Navigator.of(dialogCtx).pop(true),
                                       child: const Text('Delete'),
                                     ),
                                   ],
@@ -1501,6 +2162,7 @@ class _PaymentsTabState extends State<PaymentsTab> {
                 }
 
                 final cn = filteredCredits[i];
+                final cnAmt = (cn['amount'] as num?)?.toDouble() ?? 0;
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: GlassCard(
@@ -1513,7 +2175,7 @@ class _PaymentsTabState extends State<PaymentsTab> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '${cn['partyName']} · ${fmtINR((cn['amount'] as num?) ?? 0)}',
+                                '${cn['partyName']} · ${fmtINR(cnAmt)}',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w800,
                                   color: kSkyDark,
@@ -1530,9 +2192,47 @@ class _PaymentsTabState extends State<PaymentsTab> {
                           ),
                         ),
                         IconButton(
+                          tooltip: 'Edit Credit Note',
+                          icon: const Icon(Icons.edit_outlined,
+                              size: 19, color: kSkyPrimary),
+                          onPressed: () => _showAddCreditNoteDialog(
+                            context,
+                            d,
+                            widget.onSave,
+                            initialPartyId: cn['partyId']?.toString(),
+                            existing: cn,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Delete Credit Note',
                           icon: const Icon(Icons.delete_outline,
                               size: 20, color: Colors.redAccent),
                           onPressed: () async {
+                            final ok = await showGlassDialog<bool>(
+                              context: context,
+                              builder: (dialogCtx) => AlertDialog(
+                                title: const Text('Delete Credit Note?'),
+                                content: Text(
+                                  'Remove ${fmtINR(cnAmt)} credit note for ${cn['partyName']}?',
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.of(dialogCtx).pop(false),
+                                    child: const Text('Cancel'),
+                                  ),
+                                  FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.redAccent,
+                                    ),
+                                    onPressed: () =>
+                                        Navigator.of(dialogCtx).pop(true),
+                                    child: const Text('Delete'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (ok != true) return;
                             final next = d.creditNotes
                                 .where((e) => e['id'] != cn['id'])
                                 .toList();
@@ -1593,7 +2293,7 @@ class _PaymentsTabState extends State<PaymentsTab> {
 
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: Text('Monthly Targets ($mKey)'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1614,11 +2314,11 @@ class _PaymentsTabState extends State<PaymentsTab> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Save'),
           ),
         ],
