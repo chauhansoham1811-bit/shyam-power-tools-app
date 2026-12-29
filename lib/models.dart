@@ -85,6 +85,12 @@ class BusinessData {
 
   String get currentMonthKey => DateFormat('yyyy-MM').format(DateTime.now());
 
+  bool get needsWeeklyBackup {
+    final dt = parseStrictIsoDate(lastBackupDate);
+    if (dt == null) return true;
+    return todayDateOnly().difference(dt).inDays >= 7;
+  }
+
   void _ensurePartyCaches() {
     if (_balanceCache != null && _lastActivityCache != null) return;
 
@@ -156,6 +162,16 @@ class BusinessData {
     for (final p in payments) {
       if ((p['date']?.toString() ?? '').startsWith(monthKey)) {
         sum += _mToDouble(p['amount']);
+      }
+    }
+    return _mRound2(sum);
+  }
+
+  double monthPurchaseTotal(String monthKey) {
+    double sum = 0;
+    for (final p in purchaseLogs) {
+      if ((p['date']?.toString() ?? '').startsWith(monthKey)) {
+        sum += _mToDouble(p['total']);
       }
     }
     return _mRound2(sum);
@@ -393,12 +409,13 @@ class BusinessData {
       });
     }
 
-    final invList = List<JsonMap>.from(invoicesOverride ?? _mMapList(map['invoices']))
-      ..sort((a, b) {
-        final ams = _mToInt(a['createdAtMs'], _mToInt(a['updatedAtMs']));
-        final bms = _mToInt(b['createdAtMs'], _mToInt(b['updatedAtMs']));
-        return bms.compareTo(ams);
-      });
+    final invList =
+        List<JsonMap>.from(invoicesOverride ?? _mMapList(map['invoices']))
+          ..sort((a, b) {
+            final ams = _mToInt(a['createdAtMs'], _mToInt(a['updatedAtMs']));
+            final bms = _mToInt(b['createdAtMs'], _mToInt(b['updatedAtMs']));
+            return bms.compareTo(ams);
+          });
 
     return BusinessData(
       stock: stockOverride ?? _mMapList(map['stock']),
