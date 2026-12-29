@@ -8,6 +8,8 @@ import 'core.dart';
 import 'models.dart';
 import 'pdf_engine.dart';
 
+double _dsRound2(double v) => double.parse(v.toStringAsFixed(2));
+
 class DashboardTab extends StatefulWidget {
   final BusinessData data;
   final Future<void> Function(BusinessData) onSave;
@@ -15,10 +17,11 @@ class DashboardTab extends StatefulWidget {
   final Future<void> Function(JsonMap, String) onCancelInvoice;
   final Future<void> Function(JsonMap)? onReopenInvoice;
   final Future<void> Function(JsonMap) onDeleteCancelled;
-  final Future<void> Function(JsonMap) onEditInvoice;
+  final Future<void> Function(JsonMap)? onEditInvoice;
   final VoidCallback onOpenNewBill;
+  final VoidCallback? onOpenShopTransfer;
   final VoidCallback onOpenClosing;
-  final void Function(int) onGoTab;
+  final ValueChanged<int> onGoTab;
 
   const DashboardTab({
     super.key,
@@ -28,8 +31,9 @@ class DashboardTab extends StatefulWidget {
     required this.onCancelInvoice,
     this.onReopenInvoice,
     required this.onDeleteCancelled,
-    required this.onEditInvoice,
+    this.onEditInvoice,
     required this.onOpenNewBill,
+    this.onOpenShopTransfer,
     required this.onOpenClosing,
     required this.onGoTab,
   });
@@ -39,448 +43,490 @@ class DashboardTab extends StatefulWidget {
 }
 
 class _DashboardTabState extends State<DashboardTab> {
-  String _invQuery = '';
-  bool _showCancelledOnly = false;
+  String _query = '';
+  String _filter = 'All';
 
   @override
   Widget build(BuildContext context) {
     final d = widget.data;
+    final todayIso = DateFormat('yyyy-MM-dd').format(todayDateOnly());
     final mKey = d.currentMonthKey;
+
+    final todayMarketSales = d.invoices
+        .where((i) =>
+            !BusinessData.isCancelled(i) &&
+            !BusinessData.isShopTransfer(i) &&
+            i['date'] == todayIso)
+        .fold<double>(
+            0, (s, i) => s + ((i['grandTotal'] as num?)?.toDouble() ?? 0));
+
+    final todayShopBills = d.invoices
+        .where((i) =>
+            !BusinessData.isCancelled(i) &&
+            BusinessData.isShopTransfer(i) &&
+            i['date'] == todayIso)
+        .toList();
+    final todayShopVal = todayShopBills.fold<double>(
+        0, (s, i) => s + ((i['grandTotal'] as num?)?.toDouble() ?? 0));
+    final todayShopQty = todayShopBills.fold<int>(0, (s, i) {
+      final items = (i['items'] as List?) ?? const [];
+      return s +
+          items.fold<int>(
+              0, (q, e) => q + (((e as Map)['qty'] as num?)?.toInt() ?? 0));
+    });
+
     final monthSales = d.monthSales(mKey);
-    final monthCol = d.monthCollected(mKey);
-    final monthPurchase = d.monthPurchaseTotal(mKey);
     final totalPending = d.parties.fold<double>(0, (s, p) {
       final b = d.partyBalance(p['id'].toString());
       return s + (b > 0 ? b : 0);
     });
-    final totalAdvance = d.parties.fold<double>(0, (s, p) {
-      final b = d.partyBalance(p['id'].toString());
-      return s + (b < 0 ? b.abs() : 0);
-    });
     final lowStockCount = d.stock
         .where((s) => ((s['qty'] as num?)?.toInt() ?? 0) <= kLowStockThreshold)
         .length;
-    final overdueCount = d.overdueInvoices21Days().length;
-    final salesTarget = d.salesTargetForMonth(mKey);
-    final targetPct =
-        salesTarget > 0 ? (monthSales / salesTarget).clamp(0.0, 1.0) : 0.0;
 
-    final q = _invQuery.trim().toLowerCase();
-    final filteredBills = d.invoices.where((inv) {
+    final q = _query.trim().toLowerCase();
+    final filtered = d.invoices.where((inv) {
       final cancelled = BusinessData.isCancelled(inv);
-      if (_showCancelledOnly && !cancelled) return false;
+      final isShop = BusinessData.isShopTransfer(inv);
+
+      if (_filter == 'Market' && (cancelled || isShop)) return false;
+      if (_filter == 'Shop' && (cancelled || !isShop)) return false;
+      if (_filter == 'Cancelled' && !cancelled) return false;
+
       if (q.isEmpty) return true;
       final billNo = inv['billNo']?.toString().toLowerCase() ?? '';
       final party = inv['partyName']?.toString().toLowerCase() ?? '';
       final bilty = inv['biltyNo']?.toString().toLowerCase() ?? '';
-      return billNo.contains(q) || party.contains(q) || bilty.contains(q);
+      final date = inv['date']?.toString().toLowerCase() ?? '';
+      return billNo.contains(q) ||
+          party.contains(q) ||
+          bilty.contains(q) ||
+          date.contains(q);
     }).toList();
 
-    return ListView(
+    return CustomScrollView(
+      cacheExtent: 900,
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 125),
-      children: [
-        if (d.needsWeeklyBackup)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: GlassCard(
-              tintColor: const Color(0xFFFFFBEB),
-              borderColor: const Color(0xFFFDE68A),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  const Icon(Icons.backup_rounded, color: Color(0xFFB45309)),
-                  const SizedBox(width: 10),
-                  const Expanded(
-                    child: Text(
-                      'Weekly JSON backup recommended.',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF92400E),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (d.needsWeeklyBackup)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: widget.onBackupNow,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFFBEB),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFFDE68A)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.backup_rounded,
+                                size: 18, color: Color(0xFFB45309)),
+                            SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Weekly backup pending — tap here to export JSON backup.',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF92400E),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                  TextButton(
-                    onPressed: widget.onBackupNow,
-                    child: const Text('Backup Now'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        Row(
-          children: [
-            Expanded(
-              child: BouncyTap(
-                onTap: () => widget.onGoTab(3),
-                child: GlassCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Month Sales',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: kInkMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      SmoothInrText(
-                        value: monthSales,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: kSkyDark,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      LinearProgressIndicator(
-                        value: targetPct,
-                        backgroundColor: kSkyTint,
-                        color: kSkyPrimary,
-                        minHeight: 5,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Target: ${fmtINR(salesTarget)}',
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          color: kInkMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: BouncyTap(
-                onTap: () => widget.onGoTab(3),
-                child: GlassCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Month Collected',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: kInkMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      SmoothInrText(
-                        value: monthCol,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF047857),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Purchase: ${fmtINR(monthPurchase)}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: kInkMuted,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: BouncyTap(
-                onTap: () => widget.onGoTab(3),
-                child: GlassCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Total Pending',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: kInkMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      SmoothInrText(
-                        value: totalPending,
-                        style: const TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFFB45309),
-                        ),
-                      ),
-                      if (totalAdvance > 0)
-                        Text(
-                          'Advance: ${fmtINR(totalAdvance)}',
-                          style: const TextStyle(
-                            fontSize: 10.5,
-                            color: Color(0xFF047857),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: BouncyTap(
-                onTap: () => widget.onGoTab(1),
-                child: GlassCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Low Stock / Overdue',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: kInkMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '$lowStockCount SKU · $overdueCount Overdue',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: (lowStockCount > 0 || overdueCount > 0)
-                              ? Colors.redAccent
-                              : kInkDark,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        d.lastSyncTime.isEmpty
-                            ? 'Sync: Ready'
-                            : 'Last Sync: ${d.lastSyncTime}${d.pendingSyncCount > 0 ? ' (${d.pendingSyncCount} pend)' : ''}',
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          color: kInkMuted,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: kSkyPrimary,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: widget.onOpenNewBill,
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('New Bill'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: widget.onOpenClosing,
-                icon: const Icon(Icons.nights_stay_rounded, size: 18),
-                label: const Text('Daily Closing'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                decoration: const InputDecoration(
-                  labelText: 'Search Bill No., Party or LR No.',
-                  prefixIcon: Icon(Icons.search),
-                  isDense: true,
-                ),
-                onChanged: (v) => setState(() => _invQuery = v),
-              ),
-            ),
-            const SizedBox(width: 8),
-            FilterChip(
-              selectedColor: const Color(0xFFFEF2F2),
-              checkmarkColor: const Color(0xFFB91C1C),
-              label: const Text('Cancelled', style: TextStyle(fontSize: 11.5)),
-              selected: _showCancelledOnly,
-              onSelected: (v) => setState(() => _showCancelledOnly = v),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (filteredBills.isEmpty)
-          const GlassEmptyState(
-            icon: Icons.receipt_long_rounded,
-            title: 'No Bills Found',
-            subtitle: 'Tap "New Bill" to create your first invoice.',
-          )
-        else
-          ...filteredBills.take(40).map((inv) {
-            final cancelled = BusinessData.isCancelled(inv);
-            final isEstimate = inv['docType'] == 'estimate';
-            final isWalkIn = inv['partyId'] == 'walk_in';
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: GlassCard(
-                radius: 18,
-                padding: const EdgeInsets.fromLTRB(12, 10, 6, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${inv['billNo']} · ${inv['partyName']}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14,
-                              color: kInkDark,
-                              decoration: cancelled
-                                  ? TextDecoration.lineThrough
-                                  : null,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (cancelled) StatusBadge.cancelled(),
-                        if (!cancelled && isEstimate) StatusBadge.estimate(),
-                        if (!cancelled && isWalkIn) ...[
-                          const SizedBox(width: 4),
-                          StatusBadge.walkIn(),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${inv['date']} | LR: ${inv['biltyNo'] ?? '-'} | ${fmtINR((inv['grandTotal'] as num?) ?? 0)}',
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: kInkMuted,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          tooltip: 'Preview PDF',
-                          icon: const Icon(Icons.preview_rounded,
-                              size: 20, color: kSkyDark),
-                          onPressed: () =>
-                              openInvoicePreviewDialog(context, inv),
-                        ),
-                        if (!cancelled)
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Edit Bill',
-                            icon: const Icon(Icons.edit_outlined,
-                                size: 20, color: kSkyPrimary),
-                            onPressed: () => widget.onEditInvoice(inv),
-                          ),
-                        if (cancelled && widget.onReopenInvoice != null)
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Re-open Bill',
-                            icon: const Icon(Icons.restore_rounded,
-                                size: 20, color: Color(0xFF047857)),
-                            onPressed: () => widget.onReopenInvoice!(inv),
-                          ),
-                        if (cancelled)
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Delete Forever',
-                            icon: const Icon(Icons.delete_forever_rounded,
-                                size: 20, color: Colors.redAccent),
-                            onPressed: () => widget.onDeleteCancelled(inv),
-                          )
-                        else
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: 'Cancel Bill',
-                            icon: const Icon(Icons.block_rounded,
-                                size: 20, color: Colors.redAccent),
-                            onPressed: () => _confirmCancelDialog(context, inv),
-                          ),
-                      ],
-                    ),
-                    if (cancelled &&
-                        (inv['cancelReason']?.toString().isNotEmpty ?? false))
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          'Cancelled: ${inv['cancelReason']} (${inv['cancelledAt'] ?? ''})',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: Color(0xFFB91C1C),
-                          ),
-                        ),
+                    Expanded(
+                      child: _kpiCard(
+                        title: 'Today Market',
+                        value: fmtINR(todayMarketSales),
+                        sub: 'Month: ${fmtINR(monthSales)}',
+                        color: kSkyDark,
+                        icon: Icons.storefront_rounded,
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _kpiCard(
+                        title: 'Pending Due',
+                        value: fmtINR(totalPending),
+                        sub: 'Low Stock: $lowStockCount SKU',
+                        color: const Color(0xFFB45309),
+                        icon: Icons.account_balance_wallet_rounded,
+                        onTap: () => widget.onGoTab(3),
+                      ),
+                    ),
                   ],
                 ),
-              ),
-            );
-          }),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _kpiCard(
+                        title: 'Today → Shop',
+                        value: fmtINR(todayShopVal),
+                        sub:
+                            '$todayShopQty pcs · ${todayShopBills.length} challan',
+                        color: const Color(0xFF047857),
+                        icon: Icons.local_shipping_rounded,
+                        onTap: () => setState(() => _filter = 'Shop'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _kpiCard(
+                        title: 'Backup / Stock',
+                        value: '${d.stock.length} SKUs',
+                        sub: d.lastBackupDate.isEmpty
+                            ? 'Tap to backup'
+                            : 'Last: ${d.lastBackupDate}',
+                        color: kInkDark,
+                        icon: Icons.cloud_done_rounded,
+                        onTap: widget.onBackupNow,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: kSkyPrimary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                        ),
+                        onPressed: widget.onOpenNewBill,
+                        icon: const Icon(Icons.receipt_long_rounded, size: 18),
+                        label: const Text('New Bill',
+                            style: TextStyle(fontSize: 12.5)),
+                      ),
+                    ),
+                    if (widget.onOpenShopTransfer != null) ...[
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF059669),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                          ),
+                          onPressed: widget.onOpenShopTransfer,
+                          icon: const Icon(Icons.local_shipping_rounded,
+                              size: 18),
+                          label: const Text('Shop Challan',
+                              style: TextStyle(fontSize: 12.5)),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 6),
+                    IconButton.filledTonal(
+                      style: IconButton.styleFrom(backgroundColor: kSkyTint),
+                      tooltip: 'Daily Closing',
+                      onPressed: widget.onOpenClosing,
+                      icon: const Icon(Icons.nights_stay_rounded,
+                          color: kSkyDark),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  decoration: const InputDecoration(
+                    labelText: 'Search Bill No, Party, LR or Date',
+                    prefixIcon: Icon(Icons.search),
+                    isDense: true,
+                  ),
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final f in const [
+                        ('All', 'All Bills'),
+                        ('Market', 'Market (SPT)'),
+                        ('Shop', 'Shop (SHP)'),
+                        ('Cancelled', 'Cancelled'),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            selectedColor: f.$1 == 'Shop'
+                                ? const Color(0xFFECFDF5)
+                                : kSkyTint,
+                            label: Text(f.$2,
+                                style: const TextStyle(fontSize: 12)),
+                            selected: _filter == f.$1,
+                            onSelected: (_) => setState(() => _filter = f.$1),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (filtered.isEmpty)
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: GlassEmptyState(
+              icon: Icons.receipt_long_rounded,
+              title: 'No Records Found',
+              subtitle: 'Create a market bill or shop transfer challan.',
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 125),
+            sliver: SliverList.builder(
+              itemCount: filtered.length,
+              itemBuilder: (_, i) {
+                final inv = filtered[i];
+                final cancelled = BusinessData.isCancelled(inv);
+                final isShop = BusinessData.isShopTransfer(inv);
+                final isEst = inv['docType'] == kDocTypeEstimate;
+                final items = (inv['items'] as List?) ?? const [];
+                final totalQty = items.fold<int>(
+                  0,
+                  (s, e) => s + (((e as Map)['qty'] as num?)?.toInt() ?? 0),
+                );
+                final totalAmt = (inv['grandTotal'] as num?)?.toDouble() ?? 0;
+
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: GlassCard(
+                    radius: 18,
+                    borderColor: isShop && !cancelled
+                        ? const Color(0xFFA7F3D0)
+                        : (cancelled ? const Color(0xFFFECACA) : null),
+                    padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${inv['billNo']} · ${inv['partyName'] ?? 'Cash'}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                  color: cancelled ? kInkMuted : kInkDark,
+                                  decoration: cancelled
+                                      ? TextDecoration.lineThrough
+                                      : null,
+                                ),
+                              ),
+                            ),
+                            if (cancelled)
+                              StatusBadge.cancelled()
+                            else if (isShop)
+                              StatusBadge.shopTransfer()
+                            else if (isEst)
+                              StatusBadge.estimate()
+                            else if (inv['partyId'] == 'walk_in')
+                              StatusBadge.walkIn(),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${inv['date']} · ${items.length} item(s) · $totalQty pcs${(inv['biltyNo']?.toString().isNotEmpty ?? false) ? ' · ${inv['biltyNo']}' : ''}',
+                              style: const TextStyle(
+                                  fontSize: 11.5, color: kInkMuted),
+                            ),
+                            Text(
+                              fmtINR(totalAmt),
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                                color: isShop
+                                    ? const Color(0xFF047857)
+                                    : (cancelled ? kInkMuted : kSkyDark),
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Preview PDF',
+                              icon: const Icon(Icons.preview_rounded,
+                                  size: 19, color: kSkyDark),
+                              onPressed: () =>
+                                  openInvoicePreviewDialog(context, inv),
+                            ),
+                            if (!cancelled && widget.onEditInvoice != null)
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Edit',
+                                icon: const Icon(Icons.edit_outlined,
+                                    size: 19, color: kSkyPrimary),
+                                onPressed: () => widget.onEditInvoice!(inv),
+                              ),
+                            if (cancelled && widget.onReopenInvoice != null)
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Re-open',
+                                icon: const Icon(Icons.restore_rounded,
+                                    size: 19, color: Color(0xFF047857)),
+                                onPressed: () => widget.onReopenInvoice!(inv),
+                              ),
+                            if (cancelled)
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Delete Forever',
+                                icon: const Icon(Icons.delete_forever_rounded,
+                                    size: 19, color: Colors.redAccent),
+                                onPressed: () => widget.onDeleteCancelled(inv),
+                              )
+                            else
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Cancel',
+                                icon: const Icon(Icons.block_rounded,
+                                    size: 19, color: Colors.redAccent),
+                                onPressed: () => _confirmCancel(context, inv),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
       ],
     );
   }
 
-  Future<void> _confirmCancelDialog(BuildContext context, JsonMap inv) async {
-    final reasonCtrl = TextEditingController(text: 'Wrong entry');
+  Widget _kpiCard({
+    required String title,
+    required String value,
+    required String sub,
+    required Color color,
+    required IconData icon,
+    VoidCallback? onTap,
+  }) {
+    final card = GlassCard(
+      radius: 18,
+      padding: const EdgeInsets.all(11),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 15, color: color),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: kInkMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            sub,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10.5, color: kInkMuted),
+          ),
+        ],
+      ),
+    );
+    if (onTap == null) return card;
+    return BouncyTap(onTap: onTap, child: card);
+  }
+
+  Future<void> _confirmCancel(BuildContext context, JsonMap inv) async {
+    final ctrl = TextEditingController(text: 'Cancelled by user');
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (dialogCtx) => AlertDialog(
         title: Text('Cancel ${inv['billNo']}?'),
-        content: TextField(
-          controller: reasonCtrl,
-          decoration: const InputDecoration(labelText: 'Cancel Reason'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              BusinessData.isShopTransfer(inv)
+                  ? 'Stock will be restored back to Godown.'
+                  : 'Stock will be restored and bill removed from party balance.',
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              decoration: const InputDecoration(labelText: 'Cancel Reason'),
+            ),
+          ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Keep'),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Back'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
             child: const Text('Cancel Bill'),
           ),
         ],
       ),
     );
+    final reason = ctrl.text.trim();
+    ctrl.dispose();
     if (ok == true) {
-      await widget.onCancelInvoice(inv, reasonCtrl.text.trim());
+      await widget.onCancelInvoice(inv, reason);
     }
   }
 }
@@ -503,18 +549,19 @@ class StockTab extends StatefulWidget {
 
 class _StockTabState extends State<StockTab> {
   String _query = '';
-  String _category = 'All';
-  bool _lowOnly = false;
-  bool _exportingPdf = false;
+  String _cat = 'All';
 
   @override
   Widget build(BuildContext context) {
+    final d = widget.data;
     final q = _query.trim().toLowerCase();
-    final items = widget.data.stock.where((s) {
-      final cat = s['category']?.toString() ?? 'Tools';
+
+    final list = d.stock.where((s) {
       final qty = (s['qty'] as num?)?.toInt() ?? 0;
-      if (_category != 'All' && cat != _category) return false;
-      if (_lowOnly && qty > kLowStockThreshold) return false;
+      if (_cat == 'Low' && qty > kLowStockThreshold) return false;
+      if (_cat != 'All' && _cat != 'Low') {
+        if ((s['category']?.toString() ?? 'Tools') != _cat) return false;
+      }
       if (q.isEmpty) return true;
       final name = s['name']?.toString().toLowerCase() ?? '';
       final hsn = s['hsn']?.toString().toLowerCase() ?? '';
@@ -530,7 +577,7 @@ class _StockTabState extends State<StockTab> {
               Expanded(
                 child: TextField(
                   decoration: const InputDecoration(
-                    labelText: 'Search Stock Item or HSN',
+                    labelText: 'Search Item Name or HSN',
                     prefixIcon: Icon(Icons.search),
                     isDense: true,
                   ),
@@ -540,47 +587,23 @@ class _StockTabState extends State<StockTab> {
               const SizedBox(width: 6),
               IconButton.filledTonal(
                 style: IconButton.styleFrom(backgroundColor: kSkyTint),
+                tooltip: 'Stock List PDF',
+                icon: const Icon(Icons.picture_as_pdf_rounded, color: kSkyDark),
+                onPressed: () async {
+                  final bytes = await buildFullStockPdfBytes(d.stock);
+                  await Printing.sharePdf(
+                    bytes: bytes,
+                    filename:
+                        'stock_list_${DateFormat('yyyyMMdd').format(DateTime.now())}.pdf',
+                  );
+                },
+              ),
+              const SizedBox(width: 4),
+              IconButton.filledTonal(
+                style: IconButton.styleFrom(backgroundColor: kSkyPrimary),
                 tooltip: 'Add Item',
-                icon: const Icon(Icons.add_box_rounded, color: kSkyDark),
-                onPressed: () => _stockDialog(context, null),
-              ),
-              const SizedBox(width: 4),
-              IconButton.filledTonal(
-                style: IconButton.styleFrom(
-                    backgroundColor: const Color(0xFFECFDF5)),
-                tooltip: 'Purchase / Stock Inward',
-                icon: const Icon(Icons.move_to_inbox_rounded,
-                    color: Color(0xFF047857)),
-                onPressed: () => _purchaseInwardDialog(context),
-              ),
-              const SizedBox(width: 4),
-              IconButton.filledTonal(
-                style: IconButton.styleFrom(backgroundColor: kSkyTint),
-                tooltip: 'Export Stock PDF',
-                icon: _exportingPdf
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.picture_as_pdf_rounded,
-                        color: kSkyPrimary),
-                onPressed: _exportingPdf
-                    ? null
-                    : () async {
-                        setState(() => _exportingPdf = true);
-                        try {
-                          final bytes =
-                              await buildFullStockPdfBytes(widget.data.stock);
-                          await Printing.sharePdf(
-                            bytes: bytes,
-                            filename:
-                                'stock_list_${DateFormat('yyyyMMdd').format(DateTime.now())}.pdf',
-                          );
-                        } finally {
-                          if (mounted) setState(() => _exportingPdf = false);
-                        }
-                      },
+                icon: const Icon(Icons.add_rounded, color: Colors.white),
+                onPressed: () => _itemDialog(context, null),
               ),
             ],
           ),
@@ -590,32 +613,28 @@ class _StockTabState extends State<StockTab> {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
             children: [
-              ...['All', ...kFixedCategories].map((c) => Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      selectedColor: kSkyTint,
-                      label: Text(c, style: const TextStyle(fontSize: 12)),
-                      selected: _category == c,
-                      onSelected: (_) => setState(() => _category = c),
+              for (final c in ['All', 'Low', ...kFixedCategories])
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    selectedColor: kSkyTint,
+                    label: Text(
+                      c == 'Low' ? 'Low Stock (≤$kLowStockThreshold)' : c,
+                      style: const TextStyle(fontSize: 12),
                     ),
-                  )),
-              FilterChip(
-                selectedColor: const Color(0xFFFEF2F2),
-                checkmarkColor: const Color(0xFFB91C1C),
-                label:
-                    const Text('Low Stock', style: TextStyle(fontSize: 12)),
-                selected: _lowOnly,
-                onSelected: (v) => setState(() => _lowOnly = v),
-              ),
+                    selected: _cat == c,
+                    onSelected: (_) => setState(() => _cat = c),
+                  ),
+                ),
             ],
           ),
         ),
         Expanded(
-          child: items.isEmpty
+          child: list.isEmpty
               ? const GlassEmptyState(
                   icon: Icons.inventory_2_rounded,
-                  title: 'No Stock Items Found',
-                  subtitle: 'Tap the "+" icon above to add your first item.',
+                  title: 'No Stock Items',
+                  subtitle: 'Tap "+" above to add your tools or spare parts.',
                 )
               : ListView.builder(
                   addAutomaticKeepAlives: false,
@@ -624,54 +643,74 @@ class _StockTabState extends State<StockTab> {
                     parent: AlwaysScrollableScrollPhysics(),
                   ),
                   padding: const EdgeInsets.fromLTRB(12, 6, 12, 125),
-                  itemCount: items.length,
+                  itemCount: list.length,
                   itemBuilder: (_, i) {
-                    final s = items[i];
+                    final s = list[i];
                     final qty = (s['qty'] as num?)?.toInt() ?? 0;
                     final rate = (s['rate'] as num?)?.toDouble() ?? 0;
                     final cost = (s['cost'] as num?)?.toDouble() ?? 0;
-                    final low = qty <= kLowStockThreshold;
+                    final isLow = qty <= kLowStockThreshold;
 
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: GlassCard(
                         radius: 18,
-                        borderColor: low ? const Color(0xFFFECACA) : null,
-                        padding: const EdgeInsets.fromLTRB(12, 10, 6, 8),
+                        borderColor: isLow ? const Color(0xFFFECACA) : null,
+                        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
                         child: Row(
                           children: [
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: isLow
+                                    ? const Color(0xFFFEF2F2)
+                                    : kSkyTint,
+                                borderRadius: BorderRadius.circular(13),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                '$qty',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                  color: isLow ? Colors.redAccent : kSkyDark,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures()
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    s['name'].toString(),
+                                    s['name']?.toString() ?? '-',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14,
                                       color: kInkDark,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${s['category'] ?? 'Tools'} | HSN: ${s['hsn'] ?? '-'} | Qty: $qty',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: low ? Colors.redAccent : kInkMuted,
-                                      fontWeight: low
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
+                                    '${s['category'] ?? 'Tools'}${(s['hsn']?.toString().isNotEmpty ?? false) ? ' · HSN: ${s['hsn']}' : ''}',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: kInkMuted,
                                     ),
                                   ),
+                                  const SizedBox(height: 2),
                                   Text(
-                                    'Rate: ${fmtINR(rate)}${cost > 0 ? ' | Cost: ${fmtINR(cost)}' : ''}',
+                                    'Rate: ${fmtINR(rate)}${cost > 0 ? '  |  Cost: ${fmtINR(cost)}' : ''}',
                                     style: const TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w700,
                                       color: kSkyDark,
-                                      fontFeatures: [
-                                        FontFeature.tabularFigures()
-                                      ],
                                     ),
                                   ),
                                 ],
@@ -679,48 +718,30 @@ class _StockTabState extends State<StockTab> {
                             ),
                             IconButton(
                               visualDensity: VisualDensity.compact,
-                              tooltip: 'Edit Item',
-                              icon: const Icon(Icons.edit_outlined,
-                                  size: 20, color: kSkyDark),
-                              onPressed: () => _stockDialog(context, s),
+                              tooltip: 'Purchase / Stock Inward',
+                              icon: const Icon(Icons.move_to_inbox_rounded,
+                                  size: 20, color: Color(0xFF047857)),
+                              onPressed: () =>
+                                  _purchaseInwardDialog(context, s),
                             ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              tooltip: 'Remove Item',
-                              icon: const Icon(Icons.delete_outline,
-                                  size: 20, color: Colors.redAccent),
-                              onPressed: () async {
-                                final ok = await showGlassDialog<bool>(
-                                  context: context,
-                                  builder: (_) => AlertDialog(
-                                    title: Text('Remove ${s['name']}?'),
-                                    content: const Text(
-                                        'You can Undo right after.'),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(context, false),
-                                        child: const Text('Cancel'),
-                                      ),
-                                      FilledButton(
-                                        onPressed: () =>
-                                            Navigator.pop(context, true),
-                                        child: const Text('Remove'),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                                if (ok != true) return;
-                                CounterFeedback.warningMedium();
-                                final prev = widget.data;
-                                final next = widget.data.stock
-                                    .where((e) => e['id'] != s['id'])
-                                    .toList();
-                                await widget.onSave(
-                                  widget.data.copyWith(stock: next),
-                                );
-                                widget.onUndo('${s['name']}', prev);
+                            PopupMenuButton<String>(
+                              onSelected: (v) async {
+                                if (v == 'edit') {
+                                  await _itemDialog(context, s);
+                                } else if (v == 'delete') {
+                                  await _deleteItem(context, s);
+                                }
                               },
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(
+                                    value: 'edit', child: Text('Edit Item')),
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text('Delete Item',
+                                      style:
+                                          TextStyle(color: Colors.redAccent)),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -733,179 +754,23 @@ class _StockTabState extends State<StockTab> {
     );
   }
 
-  Future<void> _purchaseInwardDialog(BuildContext context) async {
-    if (widget.data.stock.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add a stock item first.')),
-      );
-      return;
-    }
-    String selectedId = widget.data.stock.first['id'].toString();
-    final qtyCtrl = TextEditingController();
-    final costCtrl = TextEditingController();
-    final supplierCtrl = TextEditingController();
-    final billNoCtrl = TextEditingController();
-    DateTime selectedDate = todayDateOnly();
-
-    final ok = await showGlassDialog<bool>(
-      context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Purchase / Stock Inward'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DropdownButtonFormField<String>(
-                  value: selectedId,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Select Item'),
-                  items: widget.data.stock
-                      .map((s) => DropdownMenuItem(
-                            value: s['id'].toString(),
-                            child: Text(
-                              '${s['name']} (Stk:${s['qty']})',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ))
-                      .toList(),
-                  onChanged: (v) =>
-                      setLocal(() => selectedId = v ?? selectedId),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: qtyCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration:
-                            const InputDecoration(labelText: 'Inward Qty'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: costCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration:
-                            const InputDecoration(labelText: 'Purchase Rate'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: supplierCtrl,
-                  decoration:
-                      const InputDecoration(labelText: 'Supplier Name'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: billNoCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Supplier Bill No. (Optional)'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.calendar_today, size: 15),
-                  label: Text(
-                    'Date: ${DateFormat('dd-MM-yyyy').format(selectedDate)}',
-                  ),
-                  onPressed: () async {
-                    final today = todayDateOnly();
-                    final picked = await showDatePicker(
-                      context: ctx,
-                      initialDate: selectedDate.isAfter(today)
-                          ? today
-                          : selectedDate,
-                      firstDate: DateTime(2024, 1, 1),
-                      lastDate: today,
-                    );
-                    if (picked != null && !isFutureDate(picked)) {
-                      setLocal(() => selectedDate = picked);
-                    }
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Save Inward'),
-            ),
-          ],
-        ),
-      ),
-    );
-    final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
-    final cost = double.parse(
-        (double.tryParse(costCtrl.text.trim()) ?? 0).toStringAsFixed(2));
-    if (ok != true || qty <= 0) return;
-
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    String itemName = '';
-    final nextStock = widget.data.stock.map((s) {
-      if (s['id'].toString() != selectedId) return s;
-      itemName = s['name'].toString();
-      final cur = (s['qty'] as num?)?.toInt() ?? 0;
-      return {
-        ...s,
-        'qty': cur + qty,
-        'cost': cost > 0 ? cost : s['cost'],
-        'updatedAtMs': nowMs,
-      };
-    }).toList();
-
-    final logEntry = <String, dynamic>{
-      'id': 'pur_$nowMs',
-      'createdAtMs': nowMs,
-      'updatedAtMs': nowMs,
-      'itemId': selectedId,
-      'itemName': itemName,
-      'qty': qty,
-      'cost': cost,
-      'total': double.parse((qty * cost).toStringAsFixed(2)),
-      'supplier': supplierCtrl.text.trim(),
-      'billNo': billNoCtrl.text.trim(),
-      'date': DateFormat('yyyy-MM-dd').format(selectedDate),
-    };
-
-    CounterFeedback.billSaved();
-    await widget.onSave(
-      widget.data.copyWith(
-        stock: nextStock,
-        purchaseLogs: [logEntry, ...widget.data.purchaseLogs],
-      ),
-    );
-  }
-
-  Future<void> _stockDialog(BuildContext context, JsonMap? existing) async {
+  Future<void> _itemDialog(BuildContext context, JsonMap? existing) async {
     final nameCtrl =
         TextEditingController(text: existing?['name']?.toString() ?? '');
     final hsnCtrl =
         TextEditingController(text: existing?['hsn']?.toString() ?? '');
-    final qtyCtrl = TextEditingController(
-      text: (existing?['qty'] ?? 0).toString(),
-    );
-    final rateCtrl = TextEditingController(
-      text: (existing?['rate'] ?? 0).toString(),
-    );
-    final costCtrl = TextEditingController(
-      text: (existing?['cost'] ?? 0).toString(),
-    );
+    final qtyCtrl =
+        TextEditingController(text: (existing?['qty'] ?? 0).toString());
+    final rateCtrl =
+        TextEditingController(text: (existing?['rate'] ?? 0).toString());
+    final costCtrl =
+        TextEditingController(text: (existing?['cost'] ?? 0).toString());
     String category = existing?['category']?.toString() ?? 'Tools';
+    if (!kFixedCategories.contains(category)) category = 'Tools';
 
     final ok = await showGlassDialog<bool>(
       context: context,
-      builder: (_) => StatefulBuilder(
+      builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
           title: Text(existing == null ? 'Add Stock Item' : 'Edit Stock Item'),
           content: SingleChildScrollView(
@@ -919,9 +784,7 @@ class _StockTabState extends State<StockTab> {
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
-                  value: kFixedCategories.contains(category)
-                      ? category
-                      : kFixedCategories.first,
+                  value: category,
                   decoration: const InputDecoration(labelText: 'Category'),
                   items: kFixedCategories
                       .map((c) => DropdownMenuItem(value: c, child: Text(c)))
@@ -932,7 +795,7 @@ class _StockTabState extends State<StockTab> {
                 TextField(
                   controller: hsnCtrl,
                   decoration:
-                      const InputDecoration(labelText: 'Code / HSN (Optional)'),
+                      const InputDecoration(labelText: 'HSN / Code (Optional)'),
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -941,7 +804,8 @@ class _StockTabState extends State<StockTab> {
                       child: TextField(
                         controller: qtyCtrl,
                         keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(labelText: 'Qty'),
+                        decoration:
+                            const InputDecoration(labelText: 'Godown Qty'),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -950,7 +814,8 @@ class _StockTabState extends State<StockTab> {
                         controller: rateCtrl,
                         keyboardType: const TextInputType.numberWithOptions(
                             decimal: true),
-                        decoration: const InputDecoration(labelText: 'Rate'),
+                        decoration:
+                            const InputDecoration(labelText: 'Wholesale Rate'),
                       ),
                     ),
                   ],
@@ -960,40 +825,47 @@ class _StockTabState extends State<StockTab> {
                   controller: costCtrl,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  decoration:
-                      const InputDecoration(labelText: 'Cost Rate (Optional)'),
+                  decoration: const InputDecoration(
+                      labelText: 'Purchase Cost (Optional)'),
                 ),
               ],
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(context, true),
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
               child: const Text('Save'),
             ),
           ],
         ),
       ),
     );
-    if (ok != true || nameCtrl.text.trim().isEmpty) return;
+    final name = nameCtrl.text.trim();
+    final hsn = hsnCtrl.text.trim();
+    final qty = (int.tryParse(qtyCtrl.text.trim()) ?? 0).clamp(0, 999999);
+    final rate = _dsRound2(double.tryParse(rateCtrl.text.trim()) ?? 0);
+    final cost = _dsRound2(double.tryParse(costCtrl.text.trim()) ?? 0);
+    nameCtrl.dispose();
+    hsnCtrl.dispose();
+    qtyCtrl.dispose();
+    rateCtrl.dispose();
+    costCtrl.dispose();
 
+    if (ok != true || name.isEmpty) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final nextItem = <String, dynamic>{
+    final JsonMap nextItem = {
       'id': existing?['id'] ?? 'item_$nowMs',
-      'createdAtMs': existing?['createdAtMs'] ?? nowMs,
-      'updatedAtMs': nowMs,
-      'name': nameCtrl.text.trim(),
+      'name': name,
       'category': category,
-      'hsn': hsnCtrl.text.trim(),
-      'qty': (int.tryParse(qtyCtrl.text.trim()) ?? 0).clamp(0, 999999),
-      'rate': double.parse(
-          (double.tryParse(rateCtrl.text.trim()) ?? 0).toStringAsFixed(2)),
-      'cost': double.parse(
-          (double.tryParse(costCtrl.text.trim()) ?? 0).toStringAsFixed(2)),
+      'hsn': hsn,
+      'qty': qty,
+      'rate': rate,
+      'cost': cost,
+      'updatedAtMs': nowMs,
     };
 
     final list = List<JsonMap>.from(widget.data.stock)
@@ -1001,5 +873,311 @@ class _StockTabState extends State<StockTab> {
       ..insert(0, nextItem);
     CounterFeedback.billSaved();
     await widget.onSave(widget.data.copyWith(stock: list));
+  }
+
+  Future<void> _purchaseInwardDialog(BuildContext context, JsonMap s) async {
+    final qtyCtrl = TextEditingController();
+    final costCtrl = TextEditingController(
+      text: ((s['cost'] as num?)?.toDouble() ?? 0) > 0
+          ? '${s['cost']}'
+          : '${s['rate'] ?? 0}',
+    );
+    final supplierCtrl = TextEditingController();
+    final billCtrl = TextEditingController();
+
+    final ok = await showGlassDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text('Stock Inward: ${s['name']}'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: qtyCtrl,
+                      autofocus: true,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Add Qty'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: costCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true),
+                      decoration:
+                          const InputDecoration(labelText: 'Unit Cost (₹)'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: supplierCtrl,
+                decoration:
+                    const InputDecoration(labelText: 'Supplier (Optional)'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: billCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'Supplier Bill No (Optional)'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF059669),
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Add Stock'),
+          ),
+        ],
+      ),
+    );
+    final addQty = (int.tryParse(qtyCtrl.text.trim()) ?? 0).clamp(0, 999999);
+    final unitCost = _dsRound2(double.tryParse(costCtrl.text.trim()) ?? 0);
+    final supplier = supplierCtrl.text.trim();
+    final billNo = billCtrl.text.trim();
+    qtyCtrl.dispose();
+    costCtrl.dispose();
+    supplierCtrl.dispose();
+    billCtrl.dispose();
+
+    if (ok != true || addQty <= 0) return;
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final todayIso = DateFormat('yyyy-MM-dd').format(todayDateOnly());
+    final nextStock = widget.data.stock.map((item) {
+      if (item['id'] != s['id']) return item;
+      final cur = (item['qty'] as num?)?.toInt() ?? 0;
+      return {
+        ...item,
+        'qty': cur + addQty,
+        'cost': unitCost > 0 ? unitCost : item['cost'],
+        'updatedAtMs': nowMs,
+      };
+    }).toList();
+
+    final logEntry = <String, dynamic>{
+      'id': 'pur_$nowMs',
+      'date': todayIso,
+      'itemId': s['id'].toString(),
+      'itemName': s['name'].toString(),
+      'qty': addQty,
+      'cost': unitCost,
+      'total': _dsRound2(addQty * unitCost),
+      'supplier': supplier,
+      'billNo': billNo,
+    };
+
+    CounterFeedback.billSaved();
+    await widget.onSave(
+      widget.data.copyWith(
+        stock: nextStock,
+        purchaseLogs: [logEntry, ...widget.data.purchaseLogs],
+      ),
+    );
+  }
+
+  Future<void> _deleteItem(BuildContext context, JsonMap s) async {
+    final ok = await showGlassDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text('Remove ${s['name']}?'),
+        content: const Text(
+          'Item will be removed from Godown stock. You can tap Undo right after.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final prev = widget.data;
+    final next = widget.data.stock.where((e) => e['id'] != s['id']).toList();
+    await widget.onSave(widget.data.copyWith(stock: next));
+    widget.onUndo('${s['name']}', prev);
+  }
+}
+
+class DraftItemTile extends StatefulWidget {
+  final JsonMap item;
+  final int availableStock;
+  final bool flash;
+  final VoidCallback onChanged;
+  final VoidCallback onRemove;
+
+  const DraftItemTile({
+    super.key,
+    required this.item,
+    required this.availableStock,
+    this.flash = false,
+    required this.onChanged,
+    required this.onRemove,
+  });
+
+  @override
+  State<DraftItemTile> createState() => _DraftItemTileState();
+}
+
+class _DraftItemTileState extends State<DraftItemTile> {
+  late final TextEditingController _qtyCtrl;
+  late final TextEditingController _rateCtrl;
+  late final TextEditingController _noteCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _qtyCtrl = TextEditingController(text: '${widget.item['qty'] ?? 1}');
+    _rateCtrl = TextEditingController(text: '${widget.item['rate'] ?? 0}');
+    _noteCtrl = TextEditingController(text: '${widget.item['note'] ?? ''}');
+  }
+
+  @override
+  void didUpdateWidget(covariant DraftItemTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextQty = '${widget.item['qty'] ?? 1}';
+    if (_qtyCtrl.text != nextQty &&
+        int.tryParse(_qtyCtrl.text.trim()) != widget.item['qty']) {
+      _qtyCtrl.text = nextQty;
+    }
+  }
+
+  void _recalc() {
+    final q = (int.tryParse(_qtyCtrl.text.trim()) ?? 0).clamp(0, 999999);
+    final r = _dsRound2(double.tryParse(_rateCtrl.text.trim()) ?? 0);
+    widget.item['qty'] = q;
+    widget.item['rate'] = r;
+    widget.item['amount'] = _dsRound2(q * r);
+    widget.item['note'] = _noteCtrl.text.trim();
+    widget.onChanged();
+  }
+
+  @override
+  void dispose() {
+    _qtyCtrl.dispose();
+    _rateCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isManual = widget.item['manual'] == true;
+    final qty = (widget.item['qty'] as num?)?.toInt() ?? 0;
+    final amt = (widget.item['amount'] as num?)?.toDouble() ?? 0;
+    final overStock = !isManual && qty > widget.availableStock;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      margin: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: widget.flash
+            ? kSkyTint
+            : (overStock ? const Color(0xFFFFFBEB) : Colors.white),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: overStock ? const Color(0xFFFDE68A) : kSkyBorder,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${widget.item['name']}${isManual ? ' (Manual)' : ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: kInkDark,
+                  ),
+                ),
+              ),
+              Text(
+                fmtINR(amt),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 13,
+                  color: kSkyDark,
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.close_rounded,
+                    size: 17, color: Colors.redAccent),
+                onPressed: widget.onRemove,
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              SizedBox(
+                width: 68,
+                child: TextField(
+                  controller: _qtyCtrl,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(fontSize: 12.5),
+                  decoration: InputDecoration(
+                    labelText: isManual ? 'Qty' : 'Stk:${widget.availableStock}',
+                    isDense: true,
+                  ),
+                  onChanged: (_) => _recalc(),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 96,
+                child: TextField(
+                  controller: _rateCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  style: const TextStyle(fontSize: 12.5),
+                  decoration: const InputDecoration(
+                    labelText: 'Rate',
+                    isDense: true,
+                  ),
+                  onChanged: (_) => _recalc(),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: TextField(
+                  controller: _noteCtrl,
+                  style: const TextStyle(fontSize: 12),
+                  decoration: const InputDecoration(
+                    labelText: 'Note',
+                    isDense: true,
+                  ),
+                  onChanged: (_) => _recalc(),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
