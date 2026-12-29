@@ -10,6 +10,8 @@ import 'core.dart';
 
 const PdfColor _pdfSkyBg = PdfColor.fromInt(0xFFEFF8FF);
 const PdfColor _pdfSkyDark = PdfColor.fromInt(0xFF0369A1);
+const PdfColor _pdfShopBg = PdfColor.fromInt(0xFFECFDF5);
+const PdfColor _pdfShopDark = PdfColor.fromInt(0xFF047857);
 const PdfColor _pdfBorder = PdfColor.fromInt(0xFF94A3B8);
 
 String _dispDate(String? raw) {
@@ -18,6 +20,10 @@ String _dispDate(String? raw) {
   if (dt == null) return s.isEmpty ? '-' : s;
   return DateFormat('dd-MM-yyyy').format(dt);
 }
+
+bool _isShopChallan(JsonMap inv) =>
+    (inv['docType']?.toString() ?? '') == kDocTypeShopTransfer ||
+    (inv['partyId']?.toString() ?? '') == kShopPartyId;
 
 Future<Uint8List> buildFullStockPdfBytes(List<JsonMap> stock) async {
   final doc = pw.Document();
@@ -184,6 +190,12 @@ Future<Uint8List> buildClosingSummaryPdfBytes({
   required double monthNetSales,
   required double monthCollected,
   required double totalPendingReceivable,
+  int todayShopChallans = 0,
+  int todayShopQty = 0,
+  double todayShopValue = 0,
+  int monthShopChallans = 0,
+  int monthShopQty = 0,
+  double monthShopValue = 0,
 }) async {
   final doc = pw.Document();
   final dateDisp = _dispDate(closingDateIso);
@@ -197,14 +209,14 @@ Future<Uint8List> buildClosingSummaryPdfBytes({
             pw.Text(
               k,
               style: pw.TextStyle(
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
               ),
             ),
             pw.Text(
               v,
               style: pw.TextStyle(
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: pw.FontWeight.bold,
               ),
             ),
@@ -215,7 +227,7 @@ Future<Uint8List> buildClosingSummaryPdfBytes({
   doc.addPage(
     pw.Page(
       pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.all(28),
+      margin: const pw.EdgeInsets.all(26),
       build: (_) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
@@ -230,7 +242,7 @@ Future<Uint8List> buildClosingSummaryPdfBytes({
           pw.Text('$kFirmAddress · Ph: $kFirmPhones',
               style: const pw.TextStyle(fontSize: 10)),
           pw.Divider(),
-          pw.SizedBox(height: 8),
+          pw.SizedBox(height: 6),
           pw.Text(
             'DAILY & MONTHLY CLOSING SUMMARY',
             style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
@@ -238,7 +250,7 @@ Future<Uint8List> buildClosingSummaryPdfBytes({
           pw.Text('Closing Date: $dateDisp | Generated: $genTime',
               style: const pw.TextStyle(
                   fontSize: 9.5, color: PdfColors.grey700)),
-          pw.SizedBox(height: 14),
+          pw.SizedBox(height: 12),
           pw.Container(
             decoration: pw.BoxDecoration(
               border: pw.Border.all(color: _pdfBorder),
@@ -251,21 +263,23 @@ Future<Uint8List> buildClosingSummaryPdfBytes({
                   color: _pdfSkyBg,
                   padding: const pw.EdgeInsets.all(8),
                   child: pw.Text(
-                    'TODAY ($dateDisp)',
+                    '1. MARKET / WHOLESALE — TODAY ($dateDisp)',
                     style: pw.TextStyle(
-                        fontSize: 11, fontWeight: pw.FontWeight.bold),
+                        fontSize: 10.5,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _pdfSkyDark),
                   ),
                 ),
-                row('Active Bills Created', '$todayBillsCount'),
+                row('Active Market Bills (SPT)', '$todayBillsCount'),
                 pw.Divider(height: 1, color: PdfColors.grey300),
-                row('Today Net Sales', fmtPdfRs(todaySales), bold: true),
+                row('Today Market Sales', fmtPdfRs(todaySales), bold: true),
                 pw.Divider(height: 1, color: PdfColors.grey300),
                 row('Today Collection Received', fmtPdfRs(todayPaid),
                     bold: true),
               ],
             ),
           ),
-          pw.SizedBox(height: 14),
+          pw.SizedBox(height: 10),
           pw.Container(
             decoration: pw.BoxDecoration(
               border: pw.Border.all(color: _pdfBorder),
@@ -278,20 +292,59 @@ Future<Uint8List> buildClosingSummaryPdfBytes({
                   color: _pdfSkyBg,
                   padding: const pw.EdgeInsets.all(8),
                   child: pw.Text(
-                    'MONTHLY OVERVIEW ($monthKey)',
+                    '2. MARKET / WHOLESALE — MONTHLY ($monthKey)',
                     style: pw.TextStyle(
-                        fontSize: 11, fontWeight: pw.FontWeight.bold),
+                        fontSize: 10.5,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _pdfSkyDark),
                   ),
                 ),
-                row('Total Bills (Cancelled)',
+                row('Total Market Bills (Cancelled)',
                     '$monthBillsCount ($monthCancelledCount cancelled)'),
                 pw.Divider(height: 1, color: PdfColors.grey300),
-                row('Month Net Sales', fmtPdfRs(monthNetSales), bold: true),
+                row('Month Net Market Sales', fmtPdfRs(monthNetSales),
+                    bold: true),
                 pw.Divider(height: 1, color: PdfColors.grey300),
                 row('Month Collection', fmtPdfRs(monthCollected), bold: true),
                 pw.Divider(height: 1, color: PdfColors.grey300),
                 row('Total Market Pending Due',
                     fmtPdfRs(totalPendingReceivable),
+                    bold: true),
+              ],
+            ),
+          ),
+          pw.SizedBox(height: 12),
+          pw.Container(
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: _pdfShopDark, width: 0.7),
+              borderRadius: pw.BorderRadius.circular(6),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [
+                pw.Container(
+                  color: _pdfShopBg,
+                  padding: const pw.EdgeInsets.all(8),
+                  child: pw.Text(
+                    '3. GODOWN TO SHOP TRANSFER (EXCLUDED FROM MARKET SALES)',
+                    style: pw.TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: pw.FontWeight.bold,
+                        color: _pdfShopDark),
+                  ),
+                ),
+                row('Today Shop Challans (SHP)', '$todayShopChallans'),
+                pw.Divider(height: 1, color: PdfColors.grey300),
+                row('Today Qty Sent to Shop', '$todayShopQty'),
+                pw.Divider(height: 1, color: PdfColors.grey300),
+                row('Today Wholesale Value to Shop', fmtPdfRs(todayShopValue),
+                    bold: true),
+                pw.Divider(height: 1, color: PdfColors.grey400),
+                row('Month Shop Challans ($monthKey)', '$monthShopChallans'),
+                pw.Divider(height: 1, color: PdfColors.grey300),
+                row('Month Total Qty to Shop', '$monthShopQty'),
+                pw.Divider(height: 1, color: PdfColors.grey300),
+                row('Month Wholesale Value to Shop', fmtPdfRs(monthShopValue),
                     bold: true),
               ],
             ),
@@ -313,18 +366,23 @@ pw.Widget _buildInvoiceCopyBlock({
   final items = ((inv['items'] as List?) ?? const [])
       .map((e) => JsonMap.from(e as Map))
       .toList();
-  final isEstimate = inv['docType'] == 'estimate';
+  final isShop = _isShopChallan(inv);
+  final isEstimate = inv['docType'] == kDocTypeEstimate;
   final isCancelled = inv['status'] == 'cancelled';
   final billNo = inv['billNo']?.toString() ?? '-';
   final dateDisp = _dispDate(inv['date']?.toString());
-  final partyName = inv['partyName']?.toString() ?? 'Cash Customer';
-  final partyPhone = inv['partyPhone']?.toString() ?? '';
+  final partyName = isShop
+      ? kShopPartyName
+      : (inv['partyName']?.toString() ?? 'Cash Customer');
+  final partyPhone = isShop ? '' : (inv['partyPhone']?.toString() ?? '');
   final biltyNo = inv['biltyNo']?.toString() ?? '';
   final discount = (inv['discount'] as num?)?.toDouble() ?? 0;
   final transport = (inv['transport'] as num?)?.toDouble() ?? 0;
   final grandTotal = (inv['grandTotal'] as num?)?.toDouble() ?? 0;
-  final prevBal = (inv['previousBalance'] as num?)?.toDouble() ?? 0;
-  final netPayable = (inv['netPayable'] as num?)?.toDouble() ?? grandTotal;
+  final prevBal = isShop ? 0.0 : ((inv['previousBalance'] as num?)?.toDouble() ?? 0);
+  final netPayable = isShop
+      ? grandTotal
+      : ((inv['netPayable'] as num?)?.toDouble() ?? grandTotal);
   final rawSum = items.fold<double>(
     0,
     (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0),
@@ -333,6 +391,9 @@ pw.Widget _buildInvoiceCopyBlock({
     0,
     (s, e) => s + ((e['qty'] as num?)?.toInt() ?? 0),
   );
+
+  final accentBg = isShop ? _pdfShopBg : _pdfSkyBg;
+  final accentDark = isShop ? _pdfShopDark : _pdfSkyDark;
 
   final fs = compact ? 9.0 : 10.0;
   final titleFs = compact ? 15.0 : 18.0;
@@ -373,12 +434,13 @@ pw.Widget _buildInvoiceCopyBlock({
     },
     children: [
       pw.TableRow(
-        decoration: const pw.BoxDecoration(color: _pdfSkyBg),
+        decoration: pw.BoxDecoration(color: accentBg),
         children: [
           cell('#', align: pw.TextAlign.center, bold: true),
           cell('Item Description', bold: true),
           cell('Qty', align: pw.TextAlign.right, bold: true),
-          cell('Rate', align: pw.TextAlign.right, bold: true),
+          cell(isShop ? 'Wholesale' : 'Rate',
+              align: pw.TextAlign.right, bold: true),
           cell('Amount', align: pw.TextAlign.right, bold: true),
         ],
       ),
@@ -428,7 +490,7 @@ pw.Widget _buildInvoiceCopyBlock({
         pw.Container(
           padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           decoration: pw.BoxDecoration(
-            color: _pdfSkyBg,
+            color: accentBg,
             border: pw.Border.all(color: _pdfBorder, width: 0.5),
             borderRadius: pw.BorderRadius.circular(2),
           ),
@@ -444,7 +506,7 @@ pw.Widget _buildInvoiceCopyBlock({
                     style: pw.TextStyle(
                       fontSize: titleFs,
                       fontWeight: pw.FontWeight.bold,
-                      color: _pdfSkyDark,
+                      color: accentDark,
                     ),
                   ),
                   pw.SizedBox(height: 1),
@@ -461,11 +523,13 @@ pw.Widget _buildInvoiceCopyBlock({
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
                 children: [
                   pw.Text(
-                    isEstimate ? 'ESTIMATE / ROUGH' : 'INVOICE',
+                    isShop
+                        ? 'SHOP TRANSFER CHALLAN'
+                        : (isEstimate ? 'ESTIMATE / ROUGH' : 'INVOICE'),
                     style: pw.TextStyle(
-                      fontSize: compact ? 12.0 : 14.0,
+                      fontSize: compact ? 11.5 : 13.5,
                       fontWeight: pw.FontWeight.bold,
-                      color: _pdfSkyDark,
+                      color: accentDark,
                     ),
                   ),
                   pw.SizedBox(height: 2),
@@ -474,14 +538,14 @@ pw.Widget _buildInvoiceCopyBlock({
                         horizontal: 6, vertical: 2),
                     decoration: pw.BoxDecoration(
                       color: PdfColors.white,
-                      border: pw.Border.all(color: _pdfSkyDark, width: 0.6),
+                      border: pw.Border.all(color: accentDark, width: 0.6),
                       borderRadius: pw.BorderRadius.circular(2),
                     ),
                     child: pw.Text(
-                      copyTag,
+                      isShop ? (copyTag == 'ORIGINAL COPY' ? 'GODOWN COPY' : 'SHOP COPY') : copyTag,
                       style: pw.TextStyle(
                         fontSize: fs - 1.5,
-                        color: _pdfSkyDark,
+                        color: accentDark,
                         fontWeight: pw.FontWeight.bold,
                       ),
                     ),
@@ -514,13 +578,15 @@ pw.Widget _buildInvoiceCopyBlock({
             children: [
               pw.Expanded(
                 child: pw.Text(
-                  'Party: $partyName${partyPhone.isNotEmpty ? ' ($partyPhone)' : ''}',
+                  isShop
+                      ? 'To: $partyName (Internal Transfer)'
+                      : 'Party: $partyName${partyPhone.isNotEmpty ? ' ($partyPhone)' : ''}',
                   style: pw.TextStyle(
                       fontSize: fs, fontWeight: pw.FontWeight.bold),
                 ),
               ),
               pw.Text(
-                'Bill: $billNo  |  Date: $dateDisp${biltyNo.isNotEmpty ? '  |  LR: $biltyNo' : ''}',
+                '${isShop ? 'Challan' : 'Bill'}: $billNo  |  Date: $dateDisp${biltyNo.isNotEmpty ? '  |  Note: $biltyNo' : ''}',
                 style:
                     pw.TextStyle(fontSize: fs, fontWeight: pw.FontWeight.bold),
               ),
@@ -552,7 +618,9 @@ pw.Widget _buildInvoiceCopyBlock({
                     ),
                     pw.SizedBox(height: 3),
                     pw.Text(
-                      'Terms: 21-Day Payment Cycle · Subject to Surat Jurisdiction',
+                      isShop
+                          ? 'Internal Stock Transfer · Not a Market Sale Invoice'
+                          : 'Terms: 21-Day Payment Cycle · Subject to Surat Jurisdiction',
                       style: pw.TextStyle(
                         fontSize: fs - 1.2,
                         color: PdfColors.grey700,
@@ -562,7 +630,7 @@ pw.Widget _buildInvoiceCopyBlock({
                     pw.Row(
                       children: [
                         pw.Text(
-                          'Receiver Sign',
+                          isShop ? 'Received By (Shop)' : 'Receiver Sign',
                           style: pw.TextStyle(
                             fontSize: fs - 0.5,
                             color: PdfColors.grey700,
@@ -570,11 +638,11 @@ pw.Widget _buildInvoiceCopyBlock({
                         ),
                         pw.SizedBox(width: 44),
                         pw.Text(
-                          'For, $kFirmName',
+                          isShop ? 'Sent By (Godown)' : 'For, $kFirmName',
                           style: pw.TextStyle(
                             fontSize: fs,
                             fontWeight: pw.FontWeight.bold,
-                            color: _pdfSkyDark,
+                            color: accentDark,
                           ),
                         ),
                       ],
@@ -597,7 +665,7 @@ pw.Widget _buildInvoiceCopyBlock({
                             style: pw.TextStyle(fontSize: fs)),
                       ],
                     ),
-                    if (discount > 0)
+                    if (!isShop && discount > 0)
                       pw.Row(
                         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                         children: [
@@ -607,7 +675,7 @@ pw.Widget _buildInvoiceCopyBlock({
                               style: pw.TextStyle(fontSize: fs)),
                         ],
                       ),
-                    if (transport > 0)
+                    if (!isShop && transport > 0)
                       pw.Row(
                         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                         children: [
@@ -619,26 +687,26 @@ pw.Widget _buildInvoiceCopyBlock({
                       ),
                     pw.Divider(height: 6, thickness: 0.6),
                     pw.Container(
-                      color: _pdfSkyBg,
+                      color: accentBg,
                       padding: const pw.EdgeInsets.symmetric(
                           horizontal: 4, vertical: 3),
                       child: pw.Row(
                         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                         children: [
-                          pw.Text('Bill Total:',
+                          pw.Text(isShop ? 'Total Value:' : 'Bill Total:',
                               style: pw.TextStyle(
                                   fontSize: fs + 1.0,
                                   fontWeight: pw.FontWeight.bold,
-                                  color: _pdfSkyDark)),
+                                  color: accentDark)),
                           pw.Text(fmtPdfRs(grandTotal),
                               style: pw.TextStyle(
                                   fontSize: fs + 1.0,
                                   fontWeight: pw.FontWeight.bold,
-                                  color: _pdfSkyDark)),
+                                  color: accentDark)),
                         ],
                       ),
                     ),
-                    if (prevBal > 0) ...[
+                    if (!isShop && prevBal > 0) ...[
                       pw.SizedBox(height: 3),
                       pw.Row(
                         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -682,14 +750,20 @@ Future<Uint8List> buildInvoicePdfBytes(
   final items = ((inv['items'] as List?) ?? const [])
       .map((e) => JsonMap.from(e as Map))
       .toList();
+  final isShop = _isShopChallan(inv);
 
   if (format == PrintFormat.thermal80) {
     final billNo = inv['billNo']?.toString() ?? '-';
     final dateDisp = _dispDate(inv['date']?.toString());
-    final partyName = inv['partyName']?.toString() ?? 'Cash Customer';
+    final partyName = isShop
+        ? kShopPartyName
+        : (inv['partyName']?.toString() ?? 'Cash Customer');
     final grandTotal = (inv['grandTotal'] as num?)?.toDouble() ?? 0;
-    final prevBal = (inv['previousBalance'] as num?)?.toDouble() ?? 0;
-    final netPayable = (inv['netPayable'] as num?)?.toDouble() ?? grandTotal;
+    final prevBal =
+        isShop ? 0.0 : ((inv['previousBalance'] as num?)?.toDouble() ?? 0);
+    final netPayable = isShop
+        ? grandTotal
+        : ((inv['netPayable'] as num?)?.toDouble() ?? grandTotal);
 
     doc.addPage(
       pw.Page(
@@ -704,17 +778,20 @@ Future<Uint8List> buildInvoicePdfBytes(
               style:
                   pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
             ),
-            pw.Text(kFirmAddress,
-                textAlign: pw.TextAlign.center,
-                style: const pw.TextStyle(fontSize: 7.5)),
-            pw.Text('Ph: $kFirmPhones',
-                textAlign: pw.TextAlign.center,
-                style: const pw.TextStyle(fontSize: 7.5)),
+            pw.Text(
+              isShop ? 'SHOP TRANSFER CHALLAN' : kFirmAddress,
+              textAlign: pw.TextAlign.center,
+              style: const pw.TextStyle(fontSize: 7.5),
+            ),
+            if (!isShop)
+              pw.Text('Ph: $kFirmPhones',
+                  textAlign: pw.TextAlign.center,
+                  style: const pw.TextStyle(fontSize: 7.5)),
             pw.Divider(height: 6),
-            pw.Text('Bill: $billNo | $dateDisp',
+            pw.Text('${isShop ? 'Challan' : 'Bill'}: $billNo | $dateDisp',
                 style: pw.TextStyle(
                     fontSize: 8, fontWeight: pw.FontWeight.bold)),
-            pw.Text('Party: $partyName',
+            pw.Text('${isShop ? 'To' : 'Party'}: $partyName',
                 style: const pw.TextStyle(fontSize: 8)),
             pw.Divider(height: 6),
             ...items.map((it) {
@@ -747,7 +824,7 @@ Future<Uint8List> buildInvoicePdfBytes(
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
-                pw.Text('BILL TOTAL',
+                pw.Text(isShop ? 'TOTAL VALUE' : 'BILL TOTAL',
                     style: pw.TextStyle(
                         fontSize: 9, fontWeight: pw.FontWeight.bold)),
                 pw.Text(fmtPdfRs(grandTotal),
@@ -755,7 +832,7 @@ Future<Uint8List> buildInvoicePdfBytes(
                         fontSize: 9, fontWeight: pw.FontWeight.bold)),
               ],
             ),
-            if (prevBal > 0) ...[
+            if (!isShop && prevBal > 0) ...[
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
@@ -777,9 +854,13 @@ Future<Uint8List> buildInvoicePdfBytes(
               ),
             ],
             pw.SizedBox(height: 6),
-            pw.Text('Thank you for your business!',
-                textAlign: pw.TextAlign.center,
-                style: const pw.TextStyle(fontSize: 7.5)),
+            pw.Text(
+              isShop
+                  ? 'Internal Transfer - Godown to Shop'
+                  : 'Thank you for your business!',
+              textAlign: pw.TextAlign.center,
+              style: const pw.TextStyle(fontSize: 7.5),
+            ),
           ],
         ),
       ),
@@ -851,7 +932,6 @@ Future<Uint8List> buildInvoicePdfBytes(
     return doc.save();
   }
 
-  // Full-page single copy when items fit on 1 page
   if (format == PrintFormat.a4Single && items.length <= 18) {
     doc.addPage(
       pw.Page(
@@ -884,7 +964,6 @@ Future<Uint8List> buildInvoicePdfBytes(
     return doc.save();
   }
 
-  // Multi-page fallback for very long invoices
   final copies = format == PrintFormat.a4Duplicate
       ? const ['ORIGINAL COPY', 'DUPLICATE COPY']
       : const ['ORIGINAL COPY'];
@@ -915,6 +994,7 @@ Future<void> openInvoicePreviewDialog(
 ) async {
   PrintFormat selected = PrintFormat.a4Duplicate;
   final billNo = inv['billNo']?.toString() ?? 'invoice';
+  final isShop = _isShopChallan(inv);
 
   await showGlassSheet(
     context: context,
@@ -930,7 +1010,7 @@ Future<void> openInvoicePreviewDialog(
                 children: [
                   Expanded(
                     child: Text(
-                      'Invoice Preview · $billNo',
+                      '${isShop ? 'Shop Challan' : 'Invoice'} Preview · $billNo',
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
@@ -940,7 +1020,7 @@ Future<void> openInvoicePreviewDialog(
                   ),
                   IconButton(
                     icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.pop(ctx),
+                    onPressed: () => Navigator.of(ctx).maybePop(),
                   ),
                 ],
               ),
@@ -953,7 +1033,7 @@ Future<void> openInvoicePreviewDialog(
                   return Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
-                      selectedColor: kSkyTint,
+                      selectedColor: isShop ? const Color(0xFFECFDF5) : kSkyTint,
                       label: Text(
                         f.label,
                         style: const TextStyle(fontSize: 11.5),
