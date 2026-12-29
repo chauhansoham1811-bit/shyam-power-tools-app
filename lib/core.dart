@@ -20,6 +20,12 @@ const String kMetaDocPath = 'businesses/shyam_power_tools_meta';
 const String kStockCol = 'stock_items';
 const String kInvoicesCol = 'invoices';
 
+const String kShopPartyId = 'own_shop';
+const String kShopPartyName = 'Shyam Power Tools (Retail Shop)';
+const String kDocTypeMarket = 'tax_free';
+const String kDocTypeEstimate = 'estimate';
+const String kDocTypeShopTransfer = 'shop_transfer';
+
 const int kAppVersionCode = 1;
 const String kDefaultUserId = 'soham';
 const String kDefaultEmail = 'chauhansoham1811@gmail.com';
@@ -236,7 +242,7 @@ class AmbientGlassBackground extends StatelessWidget {
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    const Color(0xFF38BDF8).withOpacity(0.28),
+                    const Color(0xFF38BDF8).withOpacity(0.24),
                     const Color(0xFF38BDF8).withOpacity(0.0),
                   ],
                 ),
@@ -255,7 +261,7 @@ class AmbientGlassBackground extends StatelessWidget {
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    const Color(0xFF7DD3FC).withOpacity(0.24),
+                    const Color(0xFF7DD3FC).withOpacity(0.20),
                     const Color(0xFF7DD3FC).withOpacity(0.0),
                   ],
                 ),
@@ -281,7 +287,7 @@ class GlassSurface extends StatelessWidget {
     super.key,
     required this.child,
     this.radius = 22,
-    this.blur = 16,
+    this.blur = 0,
     this.padding = const EdgeInsets.all(14),
     this.tintColor,
     this.borderColor,
@@ -289,37 +295,49 @@ class GlassSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c1 = (tintColor ?? Colors.white).withOpacity(0.86);
-    final c2 = (tintColor ?? kSkyLight).withOpacity(0.76);
-    final c3 = (tintColor ?? kSkyTint).withOpacity(0.66);
+    final c1 = (tintColor ?? Colors.white).withOpacity(0.95);
+    final c2 = (tintColor ?? kSkyLight).withOpacity(0.90);
+    final c3 = (tintColor ?? kSkyTint).withOpacity(0.82);
+
+    final container = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [c1, c2, c3],
+        ),
+        border: Border.all(
+          color: borderColor ?? Colors.white.withOpacity(0.96),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: kSkyDark.withOpacity(0.07),
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: child,
+    );
+
+    if (blur <= 0) {
+      return RepaintBoundary(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: container,
+        ),
+      );
+    }
+
     return RepaintBoundary(
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(radius),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [c1, c2, c3],
-              ),
-              border: Border.all(
-                color: borderColor ?? Colors.white.withOpacity(0.92),
-                width: 1.2,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: kSkyDark.withOpacity(0.08),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: child,
-          ),
+          child: container,
         ),
       ),
     );
@@ -346,11 +364,11 @@ class GlassCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final base = tintColor;
     final colors = base != null
-        ? [base.withOpacity(0.92), base.withOpacity(0.84)]
+        ? [base.withOpacity(0.94), base.withOpacity(0.88)]
         : [
-            Colors.white.withOpacity(0.92),
-            kSkyLight.withOpacity(0.84),
-            kSkyTint.withOpacity(0.58),
+            Colors.white.withOpacity(0.95),
+            kSkyLight.withOpacity(0.88),
+            kSkyTint.withOpacity(0.62),
           ];
     return Container(
       padding: padding,
@@ -362,14 +380,14 @@ class GlassCard extends StatelessWidget {
           colors: colors,
         ),
         border: Border.all(
-          color: borderColor ?? Colors.white.withOpacity(0.95),
-          width: 1.2,
+          color: borderColor ?? Colors.white.withOpacity(0.96),
+          width: 1.1,
         ),
         boxShadow: [
           BoxShadow(
-            color: kSkyDark.withOpacity(0.06),
-            blurRadius: 12,
-            offset: const Offset(0, 5),
+            color: kSkyDark.withOpacity(0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
@@ -407,16 +425,16 @@ class _BouncyTapState extends State<BouncyTap> {
       onPointerUp: enabled ? (_) => setState(() => _pressed = false) : null,
       onPointerCancel: enabled ? (_) => setState(() => _pressed = false) : null,
       child: AnimatedScale(
-        scale: _pressed ? 0.96 : 1.0,
-        duration: const Duration(milliseconds: 110),
+        scale: _pressed ? 0.97 : 1.0,
+        duration: const Duration(milliseconds: 90),
         curve: Curves.easeOutCubic,
         child: Material(
           color: Colors.transparent,
           borderRadius: widget.borderRadius,
           child: InkWell(
             borderRadius: widget.borderRadius,
-            splashColor: kSkyPrimary.withOpacity(0.12),
-            highlightColor: kSkyTint.withOpacity(0.16),
+            splashColor: kSkyPrimary.withOpacity(0.10),
+            highlightColor: kSkyTint.withOpacity(0.14),
             onTap: widget.onTap,
             onLongPress: widget.onLongPress,
             child: widget.child,
@@ -453,6 +471,13 @@ class StatusBadge extends StatelessWidget {
         bgColor: Color(0xFFFFFBEB),
         borderColor: Color(0xFFFDE68A),
         textColor: Color(0xFFB45309),
+      );
+
+  factory StatusBadge.shopTransfer() => const StatusBadge(
+        label: 'SHOP TRANSFER',
+        bgColor: Color(0xFFECFDF5),
+        borderColor: Color(0xFFA7F3D0),
+        textColor: Color(0xFF047857),
       );
 
   factory StatusBadge.walkIn() => const StatusBadge(
@@ -525,7 +550,7 @@ class _GlassShimmerLoadingState extends State<GlassShimmerLoading>
           child: AnimatedBuilder(
             animation: _ctrl,
             builder: (_, __) {
-              final alpha = 0.45 + (_ctrl.value * 0.4);
+              final alpha = 0.55 + (_ctrl.value * 0.35);
               Widget bar(double h) => Container(
                     height: h,
                     decoration: BoxDecoration(
@@ -639,27 +664,22 @@ class SmoothInrText extends StatelessWidget {
     final safeVal = value.isFinite ? value : 0.0;
     final target = double.parse(safeVal.toStringAsFixed(2));
     final isWhole = target == target.truncateToDouble();
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: target),
-      duration: const Duration(milliseconds: 350),
-      curve: Curves.easeOutCubic,
-      builder: (_, v, __) => Text(
-        isWhole ? _inrIntFmt.format(v.round()) : _inrDecFmt.format(v),
-        style: mergedStyle,
-      ),
+    return Text(
+      isWhole ? _inrIntFmt.format(target.round()) : _inrDecFmt.format(target),
+      style: mergedStyle,
     );
   }
 }
 
-Future<void> showBillSavedPop(BuildContext context, String billNo) async {
+Future<void> showBillSavedPop(BuildContext context, String label) async {
   if (!context.mounted) return;
   showGeneralDialog(
     context: context,
     barrierDismissible: false,
     barrierColor: const Color(0x300369A1),
-    transitionDuration: const Duration(milliseconds: 220),
+    transitionDuration: const Duration(milliseconds: 160),
     pageBuilder: (ctx, _, __) {
-      Future.delayed(const Duration(milliseconds: 620), () {
+      Future.delayed(const Duration(milliseconds: 520), () {
         if (ctx.mounted && Navigator.of(ctx).canPop()) {
           Navigator.of(ctx).pop();
         }
@@ -669,7 +689,6 @@ Future<void> showBillSavedPop(BuildContext context, String billNo) async {
           color: Colors.transparent,
           child: GlassSurface(
             radius: 28,
-            blur: 18,
             padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -688,7 +707,7 @@ Future<void> showBillSavedPop(BuildContext context, String billNo) async {
                 ),
                 const SizedBox(height: 12),
                 const Text(
-                  'Bill Saved!',
+                  'Saved!',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
@@ -697,7 +716,7 @@ Future<void> showBillSavedPop(BuildContext context, String billNo) async {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  billNo,
+                  label,
                   style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,
@@ -713,14 +732,14 @@ Future<void> showBillSavedPop(BuildContext context, String billNo) async {
     transitionBuilder: (_, anim, __, child) => FadeTransition(
       opacity: anim,
       child: ScaleTransition(
-        scale: Tween<double>(begin: 0.84, end: 1.0).animate(
-          CurvedAnimation(parent: anim, curve: Curves.easeOutBack),
+        scale: Tween<double>(begin: 0.90, end: 1.0).animate(
+          CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
         ),
         child: child,
       ),
     ),
   );
-  await Future.delayed(const Duration(milliseconds: 680));
+  await Future.delayed(const Duration(milliseconds: 560));
 }
 
 class FloatingGlassNavBar extends StatelessWidget {
@@ -748,7 +767,6 @@ class FloatingGlassNavBar extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
         child: GlassSurface(
           radius: 30,
-          blur: 18,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
           child: Row(
             children: List.generate(_items.length, (i) {
@@ -759,7 +777,7 @@ class FloatingGlassNavBar extends StatelessWidget {
                   borderRadius: BorderRadius.circular(22),
                   onTap: () => onTap(i),
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
+                    duration: const Duration(milliseconds: 160),
                     curve: Curves.easeOutCubic,
                     padding: const EdgeInsets.symmetric(vertical: 7),
                     decoration: BoxDecoration(
@@ -774,9 +792,9 @@ class FloatingGlassNavBar extends StatelessWidget {
                       boxShadow: selected
                           ? [
                               BoxShadow(
-                                color: kSkyPrimary.withOpacity(0.28),
-                                blurRadius: 10,
-                                offset: const Offset(0, 4),
+                                color: kSkyPrimary.withOpacity(0.24),
+                                blurRadius: 8,
+                                offset: const Offset(0, 3),
                               ),
                             ]
                           : null,
@@ -822,11 +840,8 @@ Future<T?> showGlassDialog<T>({
   return showDialog<T>(
     context: context,
     barrierDismissible: barrierDismissible,
-    barrierColor: const Color(0x380369A1),
-    builder: (ctx) => BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-      child: builder(ctx),
-    ),
+    barrierColor: const Color(0x4D0F172A),
+    builder: (ctx) => builder(ctx),
   );
 }
 
@@ -841,28 +856,25 @@ Future<T?> showGlassSheet<T>({
     isScrollControlled: isScrollControlled,
     enableDrag: enableDrag,
     backgroundColor: Colors.transparent,
-    barrierColor: const Color(0x380369A1),
-    builder: (ctx) => BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-      child: ClipRRect(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        child: Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Colors.white.withOpacity(0.93),
-                kSkyLight.withOpacity(0.90),
-                kSkyTint.withOpacity(0.86),
-              ],
-            ),
-            border: Border(
-              top: BorderSide(color: Colors.white.withOpacity(0.95), width: 1.4),
-            ),
+    barrierColor: const Color(0x4D0F172A),
+    builder: (ctx) => ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      child: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Colors.white.withOpacity(0.98),
+              kSkyLight.withOpacity(0.97),
+              kSkyTint.withOpacity(0.94),
+            ],
           ),
-          child: builder(ctx),
+          border: Border(
+            top: BorderSide(color: Colors.white.withOpacity(0.98), width: 1.4),
+          ),
         ),
+        child: builder(ctx),
       ),
     ),
   );
