@@ -1,9 +1,28 @@
-import 'dart:math' as math;
-
-import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import 'core.dart';
+
+double _mRound2(double v) => double.parse(v.toStringAsFixed(2));
+
+int _mToInt(dynamic v, [int fallback = 0]) {
+  if (v is int) return v;
+  if (v is num) return v.toInt();
+  return int.tryParse(v?.toString() ?? '') ?? fallback;
+}
+
+double _mToDouble(dynamic v, [double fallback = 0]) {
+  if (v is double) return v;
+  if (v is num) return v.toDouble();
+  return double.tryParse(v?.toString() ?? '') ?? fallback;
+}
+
+List<JsonMap> _mMapList(dynamic raw) {
+  if (raw is! List) return const [];
+  return raw
+      .whereType()
+      .map((e) => JsonMap.from(e))
+      .toList(growable: false);
+}
 
 class BusinessData {
   final List<JsonMap> stock;
@@ -18,6 +37,7 @@ class BusinessData {
   final Map<String, JsonMap> partyLastRates;
   final Map<String, JsonMap> monthlyTargets;
   final int nextInvoiceSeq;
+  final int nextShopSeq;
   final String ownerUid;
   final String activeDeviceId;
   final bool muteSound;
@@ -27,7 +47,12 @@ class BusinessData {
   final int pendingSyncCount;
   final bool subcollectionsMigrated;
 
-  const BusinessData({
+  Map<String, double>? _balanceCache;
+  Map<String, int>? _lastActivityCache;
+  Map<String, double>? _agingCache;
+  List<JsonMap>? _overdue21Cache;
+
+  BusinessData({
     required this.stock,
     required this.parties,
     required this.invoices,
@@ -35,125 +60,227 @@ class BusinessData {
     required this.payments,
     required this.creditNotes,
     required this.stockAdjustments,
-    this.purchaseLogs = const [],
+    required this.purchaseLogs,
     required this.activityLogs,
     required this.partyLastRates,
     required this.monthlyTargets,
-    required this.nextInvoiceSeq,
-    required this.ownerUid,
-    required this.activeDeviceId,
-    required this.muteSound,
-    required this.appPin,
-    required this.lastBackupDate,
+    this.nextInvoiceSeq = 1,
+    this.nextShopSeq = 1,
+    this.ownerUid = '',
+    this.activeDeviceId = '',
+    this.muteSound = false,
+    this.appPin = '',
+    this.lastBackupDate = '',
     this.lastSyncTime = '',
     this.pendingSyncCount = 0,
     this.subcollectionsMigrated = false,
   });
 
-  static bool isCancelled(JsonMap inv) => inv['status'] == 'cancelled';
+  static bool isCancelled(JsonMap inv) =>
+      (inv['status']?.toString().toLowerCase() ?? '') == 'cancelled';
 
-  static int sortTimestampMs(JsonMap m) {
-    final u = (m['updatedAtMs'] as num?)?.toInt();
-    if (u != null && u > 0) return u;
-    final c = (m['createdAtMs'] as num?)?.toInt();
-    if (c != null && c > 0) return c;
-    final d = DateTime.tryParse(m['date']?.toString() ?? '');
-    return d?.millisecondsSinceEpoch ?? 0;
+  static bool isShopTransfer(JsonMap inv) =>
+      (inv['docType']?.toString() ?? '') == kDocTypeShopTransfer ||
+      (inv['partyId']?.toString() ?? '') == kShopPartyId;
+
+  String get currentMonthKey => DateFormat('yyyy-MM').format(DateTime.now());
+
+  void _ensurePartyCaches() {
+    if (_balanceCache != null && _lastActivityCache != null) return;
+
+    final bal = <String, double>{};
+    final act = <String, int>{};
+
+    void bumpAct(String pid, int ms) {
+      if (pid.isEmpty || ms <= 0) return;
+      final prev = act[pid] ?? 0;
+      if (ms > prev) act[pid] = ms;
+    }
+
+    for (final p in parties) {
+      final pid = p['id']?.toString() ?? '';
+      if (pid.isEmpty) continue;
+      bal[pid] = _mRound2(_mToDouble(p['openingBalance']));
+      bumpAct(pid, _mToInt(p['updatedAtMs'], _mToInt(p['createdAtMs'])));
+    }
+
+    for (final inv in invoices) {
+      if (isCancelled(inv) || isShopTransfer(inv)) continue;
+      final pid = inv['partyId']?.toString() ?? '';
+      if (pid.isEmpty || pid == 'walk_in') continue;
+      bal[pid] = _mRound2((bal[pid] ?? 0) + _mToDouble(inv['grandTotal']));
+      bumpAct(pid, _mToInt(inv['updatedAtMs'], _mToInt(inv['createdAtMs'])));
+    }
+
+    for (final pay in payments) {
+      final pid = pay['partyId']?.toString() ?? '';
+      if (pid.isEmpty) continue;
+      bal[pid] = _mRound2((bal[pid] ?? 0) - _mToDouble(pay['amount']));
+      bumpAct(pid, _mToInt(pay['updatedAtMs'], _mToInt(pay['createdAtMs'])));
+    }
+
+    for (final cn in creditNotes) {
+      final pid = cn['partyId']?.toString() ?? '';
+      if (pid.isEmpty) continue;
+      bal[pid] = _mRound2((bal[pid] ?? 0) - _mToDouble(cn['amount']));
+      bumpAct(pid, _mToInt(cn['updatedAtMs'], _mToInt(cn['createdAtMs'])));
+    }
+
+    _balanceCache = bal;
+    _lastActivityCache = act;
   }
 
-  static List<JsonMap> _sortedNewestFirst(Iterable raw) {
-    final list = raw.map((e) => JsonMap.from(e as Map)).toList();
-    list.sort((a, b) => sortTimestampMs(b).compareTo(sortTimestampMs(a)));
-    return list;
+  double partyBalance(String partyId) {
+    _ensurePartyCaches();
+    return _balanceCache![partyId] ?? 0.0;
   }
 
-  factory BusinessData.fromMap(
-    JsonMap? map, {
-    List<JsonMap>? stockOverride,
-    List<JsonMap>? invoicesOverride,
-  }) {
-    final m = map ?? const <String, dynamic>{};
-    final settings = JsonMap.from((m['settings'] as Map?) ?? const {});
-    final parsedStock = stockOverride != null
-        ? _sortedNewestFirst(stockOverride)
-        : _sortedNewestFirst((m['stock'] as List?) ?? const []);
-    final parsedInvoices = invoicesOverride != null
-        ? _sortedNewestFirst(invoicesOverride)
-        : _sortedNewestFirst((m['invoices'] as List?) ?? const []);
-
-    return BusinessData(
-      stock: parsedStock,
-      parties: _sortedNewestFirst((m['parties'] as List?) ?? const []),
-      invoices: parsedInvoices,
-      quotations: _sortedNewestFirst((m['quotations'] as List?) ?? const []),
-      payments: _sortedNewestFirst((m['payments'] as List?) ?? const []),
-      creditNotes: _sortedNewestFirst((m['creditNotes'] as List?) ?? const []),
-      stockAdjustments:
-          _sortedNewestFirst((m['stockAdjustments'] as List?) ?? const []),
-      purchaseLogs: _sortedNewestFirst((m['purchaseLogs'] as List?) ?? const []),
-      activityLogs: ((m['activityLogs'] as List?) ?? const [])
-          .map((e) => JsonMap.from(e as Map))
-          .toList(),
-      partyLastRates: ((m['partyLastRates'] as Map?) ?? const {}).map(
-        (k, v) => MapEntry(k.toString(), JsonMap.from(v as Map)),
-      ),
-      monthlyTargets: ((m['monthlyTargets'] as Map?) ?? const {}).map(
-        (k, v) => MapEntry(k.toString(), JsonMap.from(v as Map)),
-      ),
-      nextInvoiceSeq: (settings['nextInvoiceSeq'] as num?)?.toInt() ??
-          (m['nextInvoiceSeq'] as num?)?.toInt() ??
-          1,
-      ownerUid: m['ownerUid']?.toString() ?? '',
-      activeDeviceId: settings['activeDeviceId']?.toString() ??
-          m['activeDeviceId']?.toString() ??
-          '',
-      muteSound: (settings['muteSound'] as bool?) ??
-          (m['muteSound'] as bool?) ??
-          false,
-      appPin: (settings['appPin'] ?? m['appPin'] ?? '').toString(),
-      lastBackupDate:
-          (settings['lastBackupDate'] ?? m['lastBackupDate'] ?? '').toString(),
-      lastSyncTime:
-          (settings['lastSyncTime'] ?? m['lastSyncTime'] ?? '').toString(),
-      pendingSyncCount: (settings['pendingSyncCount'] as num?)?.toInt() ??
-          (m['pendingSyncCount'] as num?)?.toInt() ??
-          0,
-      subcollectionsMigrated:
-          (settings['subcollectionsMigrated'] as bool?) ??
-              (m['subcollectionsMigrated'] as bool?) ??
-              false,
-    );
+  int partyLastActivityMs(String partyId) {
+    _ensurePartyCaches();
+    return _lastActivityCache![partyId] ?? 0;
   }
 
-  JsonMap toDocMetaMap({bool keepLegacyArrays = false}) => {
-        'ownerUid': ownerUid,
-        'parties': parties,
-        'quotations': quotations,
-        'payments': payments,
-        'creditNotes': creditNotes,
-        'stockAdjustments': stockAdjustments,
-        'purchaseLogs': purchaseLogs,
-        'activityLogs': activityLogs,
-        'partyLastRates': partyLastRates,
-        'monthlyTargets': monthlyTargets,
-        'settings': {
-          'nextInvoiceSeq': nextInvoiceSeq,
-          'activeDeviceId': activeDeviceId,
-          'muteSound': muteSound,
-          'appPin': appPin,
-          'lastBackupDate': lastBackupDate,
-          'lastSyncTime': lastSyncTime,
-          'pendingSyncCount': pendingSyncCount,
-          'subcollectionsMigrated': true,
-        },
-        if (keepLegacyArrays) 'stock': stock,
-        if (keepLegacyArrays) 'invoices': invoices,
-      };
+  double monthSales(String monthKey) {
+    double sum = 0;
+    for (final inv in invoices) {
+      if (isCancelled(inv) || isShopTransfer(inv)) continue;
+      if ((inv['date']?.toString() ?? '').startsWith(monthKey)) {
+        sum += _mToDouble(inv['grandTotal']);
+      }
+    }
+    return _mRound2(sum);
+  }
 
-  JsonMap toJsonMap() => {
-        ...toDocMetaMap(keepLegacyArrays: true),
-        'exportedAt': DateTime.now().toIso8601String(),
-      };
+  double monthCollected(String monthKey) {
+    double sum = 0;
+    for (final p in payments) {
+      if ((p['date']?.toString() ?? '').startsWith(monthKey)) {
+        sum += _mToDouble(p['amount']);
+      }
+    }
+    return _mRound2(sum);
+  }
+
+  double monthShopTransferValue(String monthKey) {
+    double sum = 0;
+    for (final inv in invoices) {
+      if (isCancelled(inv) || !isShopTransfer(inv)) continue;
+      if ((inv['date']?.toString() ?? '').startsWith(monthKey)) {
+        sum += _mToDouble(inv['grandTotal']);
+      }
+    }
+    return _mRound2(sum);
+  }
+
+  int monthShopTransferQty(String monthKey) {
+    int qty = 0;
+    for (final inv in invoices) {
+      if (isCancelled(inv) || !isShopTransfer(inv)) continue;
+      if ((inv['date']?.toString() ?? '').startsWith(monthKey)) {
+        final items = (inv['items'] as List?) ?? const [];
+        for (final raw in items) {
+          if (raw is Map) qty += _mToInt(raw['qty']);
+        }
+      }
+    }
+    return qty;
+  }
+
+  double salesTargetForMonth(String monthKey) =>
+      _mToDouble(monthlyTargets[monthKey]?['salesTarget'], 500000);
+
+  double collectionTargetForMonth(String monthKey) =>
+      _mToDouble(monthlyTargets[monthKey]?['collectionTarget'], 450000);
+
+  List<JsonMap> overdueInvoices21Days() {
+    if (_overdue21Cache != null) return _overdue21Cache!;
+    final today = todayDateOnly();
+    final res = <JsonMap>[];
+    for (final inv in invoices) {
+      if (isCancelled(inv) || isShopTransfer(inv)) continue;
+      final pid = inv['partyId']?.toString() ?? '';
+      if (pid.isEmpty || pid == 'walk_in') continue;
+      if (partyBalance(pid) <= 0) continue;
+      final dt = parseStrictIsoDate(inv['date']?.toString() ?? '');
+      if (dt == null) continue;
+      if (today.difference(dt).inDays > 21) {
+        res.add(inv);
+      }
+    }
+    _overdue21Cache = res;
+    return res;
+  }
+
+  Map<String, double> agingBuckets() {
+    if (_agingCache != null) return _agingCache!;
+    final today = todayDateOnly();
+    double b0 = 0;
+    double b22 = 0;
+    double b45 = 0;
+
+    for (final p in parties) {
+      final pid = p['id']?.toString() ?? '';
+      var remainingDue = partyBalance(pid);
+      if (remainingDue <= 0) continue;
+
+      final pBills = invoices
+          .where((i) =>
+              !isCancelled(i) &&
+              !isShopTransfer(i) &&
+              i['partyId']?.toString() == pid)
+          .toList()
+        ..sort((a, b) =>
+            (b['date']?.toString() ?? '').compareTo(a['date']?.toString() ?? ''));
+
+      for (final inv in pBills) {
+        if (remainingDue <= 0) break;
+        final amt = _mToDouble(inv['grandTotal']);
+        if (amt <= 0) continue;
+        final alloc = remainingDue < amt ? remainingDue : amt;
+        final dt = parseStrictIsoDate(inv['date']?.toString() ?? '') ?? today;
+        final days = today.difference(dt).inDays;
+        if (days <= 21) {
+          b0 += alloc;
+        } else if (days <= 45) {
+          b22 += alloc;
+        } else {
+          b45 += alloc;
+        }
+        remainingDue = _mRound2(remainingDue - alloc);
+      }
+
+      if (remainingDue > 0) {
+        b45 += remainingDue;
+      }
+    }
+
+    _agingCache = {
+      '0-21': _mRound2(b0),
+      '22-45': _mRound2(b22),
+      '45+': _mRound2(b45),
+    };
+    return _agingCache!;
+  }
+
+  List<JsonMap> rateHistoryForPartyItem(String partyId, String itemId) {
+    final hist = <JsonMap>[];
+    for (final inv in invoices) {
+      if (isCancelled(inv) || isShopTransfer(inv)) continue;
+      if (inv['partyId']?.toString() != partyId) continue;
+      final items = (inv['items'] as List?) ?? const [];
+      for (final raw in items) {
+        if (raw is Map && raw['itemId']?.toString() == itemId) {
+          hist.add({
+            'date': inv['date']?.toString() ?? '-',
+            'billNo': inv['billNo']?.toString() ?? '-',
+            'rate': _mToDouble(raw['rate']),
+          });
+          if (hist.length >= 6) return hist;
+        }
+      }
+    }
+    return hist;
+  }
 
   BusinessData copyWith({
     List<JsonMap>? stock,
@@ -168,6 +295,7 @@ class BusinessData {
     Map<String, JsonMap>? partyLastRates,
     Map<String, JsonMap>? monthlyTargets,
     int? nextInvoiceSeq,
+    int? nextShopSeq,
     String? ownerUid,
     String? activeDeviceId,
     bool? muteSound,
@@ -190,6 +318,7 @@ class BusinessData {
       partyLastRates: partyLastRates ?? this.partyLastRates,
       monthlyTargets: monthlyTargets ?? this.monthlyTargets,
       nextInvoiceSeq: nextInvoiceSeq ?? this.nextInvoiceSeq,
+      nextShopSeq: nextShopSeq ?? this.nextShopSeq,
       ownerUid: ownerUid ?? this.ownerUid,
       activeDeviceId: activeDeviceId ?? this.activeDeviceId,
       muteSound: muteSound ?? this.muteSound,
@@ -202,311 +331,97 @@ class BusinessData {
     );
   }
 
-  String get currentMonthKey => DateFormat('yyyy-MM').format(DateTime.now());
-
-  String get prevMonthKey {
-    final now = DateTime.now();
-    final prev = DateTime(now.year, now.month - 1, 1);
-    return DateFormat('yyyy-MM').format(prev);
+  JsonMap toDocMetaMap({bool keepLegacyArrays = false}) {
+    return {
+      'ownerUid': ownerUid,
+      'parties': parties,
+      'quotations': quotations,
+      'payments': payments,
+      'creditNotes': creditNotes,
+      'stockAdjustments': stockAdjustments,
+      'purchaseLogs': purchaseLogs,
+      'activityLogs': activityLogs,
+      'partyLastRates': partyLastRates,
+      'monthlyTargets': monthlyTargets,
+      'settings': {
+        'nextInvoiceSeq': nextInvoiceSeq,
+        'nextShopSeq': nextShopSeq,
+        'activeDeviceId': activeDeviceId,
+        'muteSound': muteSound,
+        'appPin': appPin,
+        'lastBackupDate': lastBackupDate,
+        'lastSyncTime': lastSyncTime,
+        'pendingSyncCount': pendingSyncCount,
+        'subcollectionsMigrated': subcollectionsMigrated,
+      },
+      if (keepLegacyArrays) 'stock': stock,
+      if (keepLegacyArrays) 'invoices': invoices,
+    };
   }
 
-  double salesTargetForMonth(String monthKey) =>
-      (monthlyTargets[monthKey]?['salesTarget'] as num?)?.toDouble() ?? 500000;
-
-  double collectionTargetForMonth(String monthKey) =>
-      (monthlyTargets[monthKey]?['collectionTarget'] as num?)?.toDouble() ??
-      450000;
-
-  double partyBalance(String partyId) {
-    final party = parties.firstWhere(
-      (p) => p['id'].toString() == partyId,
-      orElse: () => const <String, dynamic>{},
-    );
-    final opening = (party['openingBalance'] as num?)?.toDouble() ?? 0;
-    final billed = invoices
-        .where((i) => !isCancelled(i) && i['partyId'] == partyId)
-        .fold<double>(
-            0, (s, i) => s + ((i['grandTotal'] as num?)?.toDouble() ?? 0));
-    final paid = payments
-        .where((p) => p['partyId'] == partyId)
-        .fold<double>(0, (s, p) => s + ((p['amount'] as num?)?.toDouble() ?? 0));
-    final returned = creditNotes
-        .where((c) => c['partyId'] == partyId)
-        .fold<double>(0, (s, c) => s + ((c['amount'] as num?)?.toDouble() ?? 0));
-    return double.parse((opening + billed - paid - returned).toStringAsFixed(2));
+  JsonMap toJsonMap() {
+    return {
+      ...toDocMetaMap(keepLegacyArrays: false),
+      'stock': stock,
+      'invoices': invoices,
+    };
   }
 
-  int partyLastActivityMs(String partyId) {
-    int best = 0;
-    final party = parties.firstWhere(
-      (p) => p['id'].toString() == partyId,
-      orElse: () => const <String, dynamic>{},
-    );
-    if (party.isNotEmpty) {
-      best = math.max(best, sortTimestampMs(party));
+  factory BusinessData.fromMap(
+    JsonMap? raw, {
+    List<JsonMap>? stockOverride,
+    List<JsonMap>? invoicesOverride,
+  }) {
+    final map = raw ?? const <String, dynamic>{};
+    final settings = map['settings'] is Map
+        ? JsonMap.from(map['settings'] as Map)
+        : const <String, dynamic>{};
+
+    final ratesRaw = map['partyLastRates'];
+    final partyLastRates = <String, JsonMap>{};
+    if (ratesRaw is Map) {
+      ratesRaw.forEach((k, v) {
+        if (v is Map) partyLastRates[k.toString()] = JsonMap.from(v);
+      });
     }
-    for (final inv in invoices) {
-      if (inv['partyId'] == partyId) {
-        best = math.max(best, sortTimestampMs(inv));
-      }
+
+    final targetsRaw = map['monthlyTargets'];
+    final monthlyTargets = <String, JsonMap>{};
+    if (targetsRaw is Map) {
+      targetsRaw.forEach((k, v) {
+        if (v is Map) monthlyTargets[k.toString()] = JsonMap.from(v);
+      });
     }
-    for (final pay in payments) {
-      if (pay['partyId'] == partyId) {
-        best = math.max(best, sortTimestampMs(pay));
-      }
-    }
-    for (final cn in creditNotes) {
-      if (cn['partyId'] == partyId) {
-        best = math.max(best, sortTimestampMs(cn));
-      }
-    }
-    return best;
-  }
 
-  double monthSales(String monthKey) => invoices
-      .where((i) =>
-          !isCancelled(i) && (i['date']?.toString() ?? '').startsWith(monthKey))
-      .fold<double>(
-          0, (s, i) => s + ((i['grandTotal'] as num?)?.toDouble() ?? 0));
+    final invList = List<JsonMap>.from(invoicesOverride ?? _mMapList(map['invoices']))
+      ..sort((a, b) {
+        final ams = _mToInt(a['createdAtMs'], _mToInt(a['updatedAtMs']));
+        final bms = _mToInt(b['createdAtMs'], _mToInt(b['updatedAtMs']));
+        return bms.compareTo(ams);
+      });
 
-  double monthCollected(String monthKey) => payments
-      .where((p) => (p['date']?.toString() ?? '').startsWith(monthKey))
-      .fold<double>(0, (s, p) => s + ((p['amount'] as num?)?.toDouble() ?? 0));
-
-  double monthPurchaseTotal(String monthKey) => purchaseLogs
-      .where((p) => (p['date']?.toString() ?? '').startsWith(monthKey))
-      .fold<double>(0, (s, p) => s + ((p['total'] as num?)?.toDouble() ?? 0));
-
-  bool get needsWeeklyBackup {
-    if (lastBackupDate.isEmpty) return invoices.isNotEmpty;
-    final d = DateTime.tryParse(lastBackupDate);
-    if (d == null) return true;
-    return DateTime.now().difference(d).inDays >= 7;
-  }
-
-  List<JsonMap> overdueInvoices21Days() {
-    final now = DateTime.now();
-    return invoices.where((inv) {
-      if (isCancelled(inv)) return false;
-      final pId = inv['partyId']?.toString() ?? '';
-      if (pId.isEmpty || pId == 'walk_in') return false;
-      if (partyBalance(pId) <= 0) return false;
-      final d = DateTime.tryParse(inv['date']?.toString() ?? '');
-      if (d == null) return false;
-      return now.difference(d).inDays >= 21;
-    }).toList();
-  }
-
-  Map<String, double> agingBuckets() {
-    final now = DateTime.now();
-    final buckets = {'0-21': 0.0, '22-45': 0.0, '45+': 0.0};
-    for (final p in parties) {
-      final id = p['id'].toString();
-      final bal = partyBalance(id);
-      if (bal <= 0) continue;
-      final partyBills = invoices
-          .where((i) => !isCancelled(i) && i['partyId'] == id)
-          .toList();
-      if (partyBills.isEmpty) {
-        buckets['0-21'] = (buckets['0-21'] ?? 0) + bal;
-        continue;
-      }
-      final oldest = partyBills
-          .map((i) => DateTime.tryParse(i['date']?.toString() ?? '') ?? now)
-          .reduce((a, b) => a.isBefore(b) ? a : b);
-      final age = now.difference(oldest).inDays;
-      if (age <= 21) {
-        buckets['0-21'] = (buckets['0-21'] ?? 0) + bal;
-      } else if (age <= 45) {
-        buckets['22-45'] = (buckets['22-45'] ?? 0) + bal;
-      } else {
-        buckets['45+'] = (buckets['45+'] ?? 0) + bal;
-      }
-    }
-    return buckets;
-  }
-
-  List<JsonMap> rateHistoryForPartyItem(String partyId, String itemId) {
-    final out = <JsonMap>[];
-    for (final inv in invoices) {
-      if (isCancelled(inv) || inv['partyId'] != partyId) continue;
-      for (final it in ((inv['items'] as List?) ?? const [])) {
-        final m = JsonMap.from(it as Map);
-        if (m['itemId'] == itemId) {
-          out.add({
-            'date': inv['date'],
-            'billNo': inv['billNo'],
-            'rate': m['rate'],
-            'qty': m['qty'],
-          });
-        }
-      }
-    }
-    return out.take(5).toList();
-  }
-}
-
-class DraftItemTile extends StatefulWidget {
-  final JsonMap item;
-  final int availableStock;
-  final bool flash;
-  final VoidCallback onChanged;
-  final VoidCallback onRemove;
-
-  const DraftItemTile({
-    super.key,
-    required this.item,
-    required this.availableStock,
-    this.flash = false,
-    required this.onChanged,
-    required this.onRemove,
-  });
-
-  @override
-  State<DraftItemTile> createState() => _DraftItemTileState();
-}
-
-class _DraftItemTileState extends State<DraftItemTile> {
-  late final TextEditingController _qtyCtrl;
-  late final TextEditingController _rateCtrl;
-  late final TextEditingController _noteCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _qtyCtrl = TextEditingController(text: '${widget.item['qty'] ?? 1}');
-    _rateCtrl = TextEditingController(text: '${widget.item['rate'] ?? 0}');
-    _noteCtrl = TextEditingController(text: '${widget.item['note'] ?? ''}');
-  }
-
-  @override
-  void didUpdateWidget(covariant DraftItemTile oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final qtyText = '${widget.item['qty'] ?? 1}';
-    if (_qtyCtrl.text != qtyText && !_qtyCtrl.selection.isValid) {
-      _qtyCtrl.text = qtyText;
-    }
-    final rateText = '${widget.item['rate'] ?? 0}';
-    if (_rateCtrl.text != rateText && !_rateCtrl.selection.isValid) {
-      _rateCtrl.text = rateText;
-    }
-  }
-
-  @override
-  void dispose() {
-    _qtyCtrl.dispose();
-    _rateCtrl.dispose();
-    _noteCtrl.dispose();
-    super.dispose();
-  }
-
-  void _recalc() {
-    final q = int.tryParse(_qtyCtrl.text.trim()) ?? 0;
-    final r = double.tryParse(_rateCtrl.text.trim()) ?? 0;
-    widget.item['qty'] = q;
-    widget.item['rate'] = r;
-    widget.item['amount'] = double.parse((q * r).toStringAsFixed(2));
-    widget.item['note'] = _noteCtrl.text.trim();
-    widget.onChanged();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isManual = widget.item['manual'] == true;
-    final qty = int.tryParse(_qtyCtrl.text.trim()) ?? 0;
-    final overStock = !isManual && qty > widget.availableStock;
-    final amt = (widget.item['amount'] as num?)?.toDouble() ?? 0;
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 240),
-      margin: const EdgeInsets.symmetric(vertical: 3),
-      padding: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: widget.flash
-            ? kSkyTint
-            : (overStock ? const Color(0xFFFEF2F2) : Colors.white),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: widget.flash
-              ? kSkyPrimary
-              : (overStock ? Colors.redAccent : kSkyBorder),
-        ),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${widget.item['name']}${isManual ? ' [Manual]' : ''}',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-              Text(
-                fmtINR(amt),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: kSkyDark,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.close, size: 18, color: Colors.redAccent),
-                onPressed: widget.onRemove,
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _qtyCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: isManual ? 'Qty' : 'Qty (Stk:${widget.availableStock})',
-                    isDense: true,
-                  ),
-                  onChanged: (_) => _recalc(),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextField(
-                  controller: _rateCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Rate',
-                    isDense: true,
-                  ),
-                  onChanged: (_) => _recalc(),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          TextField(
-            controller: _noteCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Item Note (Optional)',
-              isDense: true,
-            ),
-            onChanged: (_) => _recalc(),
-          ),
-          if (overStock)
-            const Padding(
-              padding: EdgeInsets.only(top: 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Warning: Qty exceeds available stock!',
-                  style: TextStyle(fontSize: 11, color: Colors.redAccent),
-                ),
-              ),
-            ),
-        ],
-      ),
+    return BusinessData(
+      stock: stockOverride ?? _mMapList(map['stock']),
+      parties: _mMapList(map['parties']),
+      invoices: invList,
+      quotations: _mMapList(map['quotations']),
+      payments: _mMapList(map['payments']),
+      creditNotes: _mMapList(map['creditNotes']),
+      stockAdjustments: _mMapList(map['stockAdjustments']),
+      purchaseLogs: _mMapList(map['purchaseLogs']),
+      activityLogs: _mMapList(map['activityLogs']),
+      partyLastRates: partyLastRates,
+      monthlyTargets: monthlyTargets,
+      nextInvoiceSeq: _mToInt(settings['nextInvoiceSeq'], 1).clamp(1, 9999999),
+      nextShopSeq: _mToInt(settings['nextShopSeq'], 1).clamp(1, 9999999),
+      ownerUid: map['ownerUid']?.toString() ?? '',
+      activeDeviceId: settings['activeDeviceId']?.toString() ?? '',
+      muteSound: settings['muteSound'] == true,
+      appPin: settings['appPin']?.toString() ?? '',
+      lastBackupDate: settings['lastBackupDate']?.toString() ?? '',
+      lastSyncTime: settings['lastSyncTime']?.toString() ?? '',
+      pendingSyncCount: _mToInt(settings['pendingSyncCount'], 0),
+      subcollectionsMigrated: settings['subcollectionsMigrated'] == true,
     );
   }
 }
