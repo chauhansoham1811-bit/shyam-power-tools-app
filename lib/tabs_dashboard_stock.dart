@@ -45,6 +45,7 @@ class DashboardTab extends StatefulWidget {
 class _DashboardTabState extends State<DashboardTab> {
   String _query = '';
   String _filter = 'All';
+  bool _todayOnly = true;
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +90,7 @@ class _DashboardTabState extends State<DashboardTab> {
       final cancelled = BusinessData.isCancelled(inv);
       final isShop = BusinessData.isShopTransfer(inv);
 
+      if (_todayOnly && q.isEmpty && inv['date'] != todayIso) return false;
       if (_filter == 'Market' && (cancelled || isShop)) return false;
       if (_filter == 'Shop' && (cancelled || !isShop)) return false;
       if (_filter == 'Cancelled' && !cancelled) return false;
@@ -105,13 +107,13 @@ class _DashboardTabState extends State<DashboardTab> {
     }).toList();
 
     return CustomScrollView(
-      cacheExtent: 900,
-      physics: const BouncingScrollPhysics(
+      cacheExtent: 600,
+      physics: const ClampingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           sliver: SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -133,11 +135,11 @@ class _DashboardTabState extends State<DashboardTab> {
                         child: const Row(
                           children: [
                             Icon(Icons.backup_rounded,
-                                size: 18, color: Color(0xFFB45309)),
+                                size: 17, color: Color(0xFFB45309)),
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Weekly backup pending — tap here to export JSON backup.',
+                                'Weekly backup pending — tap to export JSON backup.',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
@@ -256,29 +258,66 @@ class _DashboardTabState extends State<DashboardTab> {
                   onChanged: (v) => setState(() => _query = v),
                 ),
                 const SizedBox(height: 6),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final f in const [
-                        ('All', 'All Bills'),
-                        ('Market', 'Market (SPT)'),
-                        ('Shop', 'Shop (SHP)'),
-                        ('Cancelled', 'Cancelled'),
-                      ])
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            selectedColor: f.$1 == 'Shop'
-                                ? const Color(0xFFECFDF5)
-                                : kSkyTint,
-                            label: Text(f.$2,
-                                style: const TextStyle(fontSize: 12)),
-                            selected: _filter == f.$1,
-                            onSelected: (_) => setState(() => _filter = f.$1),
-                          ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: FilterChip(
+                                selectedColor: const Color(0xFFDBEAFE),
+                                label: Text(
+                                  _todayOnly ? 'Today Only' : 'All Dates',
+                                  style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700),
+                                ),
+                                selected: _todayOnly,
+                                onSelected: (v) =>
+                                    setState(() => _todayOnly = v),
+                              ),
+                            ),
+                            for (final f in const [
+                              ('All', 'All'),
+                              ('Market', 'Market (SPT)'),
+                              ('Shop', 'Shop (SHP)'),
+                              ('Cancelled', 'Cancelled'),
+                            ])
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ChoiceChip(
+                                  selectedColor: f.$1 == 'Shop'
+                                      ? const Color(0xFFECFDF5)
+                                      : kSkyTint,
+                                  label: Text(f.$2,
+                                      style: const TextStyle(fontSize: 11.5)),
+                                  selected: _filter == f.$1,
+                                  onSelected: (_) =>
+                                      setState(() => _filter = f.$1),
+                                ),
+                              ),
+                          ],
                         ),
-                    ],
+                      ),
+                    ),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 2),
+                  child: Text(
+                    q.isNotEmpty
+                        ? 'Search Results (${filtered.length})'
+                        : (_todayOnly
+                            ? "Today's Bills · $todayIso (${filtered.length})"
+                            : 'All Bills (${filtered.length})'),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: kInkMuted,
+                    ),
                   ),
                 ),
               ],
@@ -286,17 +325,21 @@ class _DashboardTabState extends State<DashboardTab> {
           ),
         ),
         if (filtered.isEmpty)
-          const SliverFillRemaining(
+          SliverFillRemaining(
             hasScrollBody: false,
             child: GlassEmptyState(
               icon: Icons.receipt_long_rounded,
-              title: 'No Records Found',
-              subtitle: 'Create a market bill or shop transfer challan.',
+              title: _todayOnly && q.isEmpty
+                  ? 'No Bills Today'
+                  : 'No Records Found',
+              subtitle: _todayOnly && q.isEmpty
+                  ? 'Past bills are safely inside each Party Folder.'
+                  : 'Create a market bill or shop transfer challan.',
             ),
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 125),
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 125),
             sliver: SliverList.builder(
               itemCount: filtered.length,
               itemBuilder: (_, i) {
@@ -311,116 +354,125 @@ class _DashboardTabState extends State<DashboardTab> {
                 );
                 final totalAmt = (inv['grandTotal'] as num?)?.toDouble() ?? 0;
 
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: GlassCard(
-                    radius: 18,
-                    borderColor: isShop && !cancelled
-                        ? const Color(0xFFA7F3D0)
-                        : (cancelled ? const Color(0xFFFECACA) : null),
-                    padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${inv['billNo']} · ${inv['partyName'] ?? 'Cash'}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 14,
-                                  color: cancelled ? kInkMuted : kInkDark,
-                                  decoration: cancelled
-                                      ? TextDecoration.lineThrough
-                                      : null,
-                                ),
+                return Container(
+                  margin: const EdgeInsets.symmetric(vertical: 3.5),
+                  padding: const EdgeInsets.fromLTRB(12, 9, 6, 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: isShop && !cancelled
+                          ? const Color(0xFF6EE7B7)
+                          : (cancelled ? const Color(0xFFFECACA) : kSkyBorder),
+                      width: 0.9,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${inv['billNo']} · ${inv['partyName'] ?? 'Cash'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13.5,
+                                color: cancelled ? kInkMuted : kInkDark,
+                                decoration: cancelled
+                                    ? TextDecoration.lineThrough
+                                    : null,
                               ),
                             ),
-                            if (cancelled)
-                              StatusBadge.cancelled()
-                            else if (isShop)
-                              StatusBadge.shopTransfer()
-                            else if (isEst)
-                              StatusBadge.estimate()
-                            else if (inv['partyId'] == 'walk_in')
-                              StatusBadge.walkIn(),
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
+                          ),
+                          const SizedBox(width: 6),
+                          if (cancelled)
+                            StatusBadge.cancelled()
+                          else if (isShop)
+                            StatusBadge.shopTransfer()
+                          else if (isEst)
+                            StatusBadge.estimate()
+                          else if (inv['partyId'] == 'walk_in')
+                            StatusBadge.walkIn(),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
                               '${inv['date']} · ${items.length} item(s) · $totalQty pcs${(inv['biltyNo']?.toString().isNotEmpty ?? false) ? ' · ${inv['biltyNo']}' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                   fontSize: 11.5, color: kInkMuted),
                             ),
-                            Text(
-                              fmtINR(totalAmt),
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
-                                color: isShop
-                                    ? const Color(0xFF047857)
-                                    : (cancelled ? kInkMuted : kSkyDark),
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures()
-                                ],
-                              ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            fmtINR(totalAmt),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14,
+                              color: isShop
+                                  ? const Color(0xFF047857)
+                                  : (cancelled ? kInkMuted : kSkyDark),
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
+                          ),
+                        ],
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: 'Preview PDF',
+                            icon: const Icon(Icons.preview_rounded,
+                                size: 19, color: kSkyDark),
+                            onPressed: () =>
+                                openInvoicePreviewDialog(context, inv),
+                          ),
+                          if (!cancelled && widget.onEditInvoice != null)
                             IconButton(
                               visualDensity: VisualDensity.compact,
-                              tooltip: 'Preview PDF',
-                              icon: const Icon(Icons.preview_rounded,
-                                  size: 19, color: kSkyDark),
-                              onPressed: () =>
-                                  openInvoicePreviewDialog(context, inv),
+                              tooltip: 'Edit',
+                              icon: const Icon(Icons.edit_outlined,
+                                  size: 19, color: kSkyPrimary),
+                              onPressed: () => widget.onEditInvoice!(inv),
                             ),
-                            if (!cancelled && widget.onEditInvoice != null)
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                tooltip: 'Edit',
-                                icon: const Icon(Icons.edit_outlined,
-                                    size: 19, color: kSkyPrimary),
-                                onPressed: () => widget.onEditInvoice!(inv),
-                              ),
-                            if (cancelled && widget.onReopenInvoice != null)
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                tooltip: 'Re-open',
-                                icon: const Icon(Icons.restore_rounded,
-                                    size: 19, color: Color(0xFF047857)),
-                                onPressed: () => widget.onReopenInvoice!(inv),
-                              ),
-                            if (cancelled)
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                tooltip: 'Delete Forever',
-                                icon: const Icon(Icons.delete_forever_rounded,
-                                    size: 19, color: Colors.redAccent),
-                                onPressed: () => widget.onDeleteCancelled(inv),
-                              )
-                            else
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                tooltip: 'Cancel',
-                                icon: const Icon(Icons.block_rounded,
-                                    size: 19, color: Colors.redAccent),
-                                onPressed: () => _confirmCancel(context, inv),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
+                          if (cancelled && widget.onReopenInvoice != null)
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Re-open',
+                              icon: const Icon(Icons.restore_rounded,
+                                  size: 19, color: Color(0xFF047857)),
+                              onPressed: () => widget.onReopenInvoice!(inv),
+                            ),
+                          if (cancelled)
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Delete Forever',
+                              icon: const Icon(Icons.delete_forever_rounded,
+                                  size: 19, color: Colors.redAccent),
+                              onPressed: () => widget.onDeleteCancelled(inv),
+                            )
+                          else
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: 'Cancel',
+                              icon: const Icon(Icons.block_rounded,
+                                  size: 19, color: Colors.redAccent),
+                              onPressed: () => _confirmCancel(context, inv),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
                 );
               },
@@ -438,9 +490,13 @@ class _DashboardTabState extends State<DashboardTab> {
     required IconData icon,
     VoidCallback? onTap,
   }) {
-    final card = GlassCard(
-      radius: 18,
+    final card = Container(
       padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: kSkyBorder, width: 0.9),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -485,7 +541,11 @@ class _DashboardTabState extends State<DashboardTab> {
       ),
     );
     if (onTap == null) return card;
-    return BouncyTap(onTap: onTap, child: card);
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: card,
+    );
   }
 
   Future<void> _confirmCancel(BuildContext context, JsonMap inv) async {
@@ -571,7 +631,7 @@ class _StockTabState extends State<StockTab> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
           child: Row(
             children: [
               Expanded(
@@ -638,8 +698,8 @@ class _StockTabState extends State<StockTab> {
                 )
               : ListView.builder(
                   addAutomaticKeepAlives: false,
-                  cacheExtent: 900,
-                  physics: const BouncingScrollPhysics(
+                  cacheExtent: 600,
+                  physics: const ClampingScrollPhysics(
                     parent: AlwaysScrollableScrollPhysics(),
                   ),
                   padding: const EdgeInsets.fromLTRB(12, 6, 12, 125),
@@ -650,101 +710,125 @@ class _StockTabState extends State<StockTab> {
                     final rate = (s['rate'] as num?)?.toDouble() ?? 0;
                     final cost = (s['cost'] as num?)?.toDouble() ?? 0;
                     final isLow = qty <= kLowStockThreshold;
+                    final isZero = qty <= 0;
 
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: GlassCard(
-                        radius: 18,
-                        borderColor: isLow ? const Color(0xFFFECACA) : null,
-                        padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: isLow
-                                    ? const Color(0xFFFEF2F2)
-                                    : kSkyTint,
-                                borderRadius: BorderRadius.circular(13),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                '$qty',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 15,
-                                  color: isLow ? Colors.redAccent : kSkyDark,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures()
-                                  ],
+                    return Container(
+                      margin: const EdgeInsets.symmetric(vertical: 3.5),
+                      padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isZero
+                              ? const Color(0xFFFCA5A5)
+                              : (isLow ? const Color(0xFFFDE68A) : kSkyBorder),
+                          width: 0.9,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s['name']?.toString() ?? '-',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14.5,
+                                    color: kInkDark,
+                                  ),
                                 ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    s['name']?.toString() ?? '-',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 14,
-                                      color: kInkDark,
-                                    ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${s['category'] ?? 'Tools'}${(s['hsn']?.toString().isNotEmpty ?? false) ? ' · HSN: ${s['hsn']}' : ''}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: kInkMuted,
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${s['category'] ?? 'Tools'}${(s['hsn']?.toString().isNotEmpty ?? false) ? ' · HSN: ${s['hsn']}' : ''}',
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      color: kInkMuted,
-                                    ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Rate: ${fmtINR(rate)}${cost > 0 ? '  ·  Cost: ${fmtINR(cost)}' : ''}',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: kSkyDark,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures()
+                                    ],
                                   ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'Rate: ${fmtINR(rate)}${cost > 0 ? '  |  Cost: ${fmtINR(cost)}' : ''}',
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: kSkyDark,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              tooltip: 'Purchase / Stock Inward',
-                              icon: const Icon(Icons.move_to_inbox_rounded,
-                                  size: 20, color: Color(0xFF047857)),
-                              onPressed: () =>
-                                  _purchaseInwardDialog(context, s),
-                            ),
-                            PopupMenuButton<String>(
-                              onSelected: (v) async {
-                                if (v == 'edit') {
-                                  await _itemDialog(context, s);
-                                } else if (v == 'delete') {
-                                  await _deleteItem(context, s);
-                                }
-                              },
-                              itemBuilder: (_) => const [
-                                PopupMenuItem(
-                                    value: 'edit', child: Text('Edit Item')),
-                                PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text('Delete Item',
-                                      style:
-                                          TextStyle(color: Colors.redAccent)),
                                 ),
                               ],
                             ),
-                          ],
-                        ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: isZero
+                                  ? const Color(0xFFFEF2F2)
+                                  : (isLow
+                                      ? const Color(0xFFFFFBEB)
+                                      : const Color(0xFFECFDF5)),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: isZero
+                                    ? const Color(0xFFFECACA)
+                                    : (isLow
+                                        ? const Color(0xFFFDE68A)
+                                        : const Color(0xFFA7F3D0)),
+                              ),
+                            ),
+                            child: Text(
+                              isZero ? 'OUT' : '$qty pcs',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: isZero
+                                    ? const Color(0xFFB91C1C)
+                                    : (isLow
+                                        ? const Color(0xFFB45309)
+                                        : const Color(0xFF047857)),
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: 'Stock Inward',
+                            icon: const Icon(Icons.add_box_outlined,
+                                size: 20, color: Color(0xFF047857)),
+                            onPressed: () =>
+                                _purchaseInwardDialog(context, s),
+                          ),
+                          PopupMenuButton<String>(
+                            padding: EdgeInsets.zero,
+                            iconSize: 20,
+                            onSelected: (v) async {
+                              if (v == 'edit') {
+                                await _itemDialog(context, s);
+                              } else if (v == 'delete') {
+                                await _deleteItem(context, s);
+                              }
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                  value: 'edit', child: Text('Edit Item')),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text('Delete Item',
+                                    style:
+                                        TextStyle(color: Colors.redAccent)),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     );
                   },
@@ -1086,15 +1170,14 @@ class _DraftItemTileState extends State<DraftItemTile> {
     final amt = (widget.item['amount'] as num?)?.toDouble() ?? 0;
     final overStock = !isManual && qty > widget.availableStock;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
+    return Container(
       margin: const EdgeInsets.symmetric(vertical: 3),
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: widget.flash
             ? kSkyTint
             : (overStock ? const Color(0xFFFFFBEB) : Colors.white),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: overStock ? const Color(0xFFFDE68A) : kSkyBorder,
         ),
