@@ -757,6 +757,7 @@ class FloatingGlassNavBar extends StatelessWidget {
     (icon: Icons.inventory_2_rounded, label: 'Stock'),
     (icon: Icons.folder_shared_rounded, label: 'Folders'),
     (icon: Icons.payments_rounded, label: 'Payments'),
+    (icon: Icons.track_changes_rounded, label: 'Targets'),
   ];
 
   @override
@@ -764,24 +765,24 @@ class FloatingGlassNavBar extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+        padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
         child: GlassSurface(
-          radius: 30,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+          radius: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
           child: Row(
             children: List.generate(_items.length, (i) {
               final item = _items[i];
               final selected = i == currentIndex;
               return Expanded(
                 child: BouncyTap(
-                  borderRadius: BorderRadius.circular(22),
+                  borderRadius: BorderRadius.circular(20),
                   onTap: () => onTap(i),
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
+                    duration: const Duration(milliseconds: 140),
                     curve: Curves.easeOutCubic,
                     padding: const EdgeInsets.symmetric(vertical: 7),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(22),
+                      borderRadius: BorderRadius.circular(20),
                       gradient: selected
                           ? const LinearGradient(
                               begin: Alignment.topLeft,
@@ -804,7 +805,7 @@ class FloatingGlassNavBar extends StatelessWidget {
                       children: [
                         Icon(
                           item.icon,
-                          size: 21,
+                          size: 20,
                           color: selected ? Colors.white : kInkMuted,
                         ),
                         const SizedBox(height: 2),
@@ -813,7 +814,7 @@ class FloatingGlassNavBar extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 9.8,
                             fontWeight:
                                 selected ? FontWeight.w800 : FontWeight.w600,
                             color: selected ? Colors.white : kInkMuted,
