@@ -32,6 +32,46 @@ void main() async {
 
 double _exact2(double val) => double.parse(val.toStringAsFixed(2));
 
+String _cashCollectionId(String invId) => 'cash_bill_$invId';
+
+bool _isCashWalkInBill(JsonMap inv) {
+  if (BusinessData.isShopTransfer(inv)) return false;
+  if (inv['isWalkIn'] == true || inv['isCashSale'] == true) return true;
+  final pid = inv['partyId']?.toString() ?? '';
+  return pid.isEmpty || pid == 'walk_in';
+}
+
+List<JsonMap> _syncCashCollectionPayments(
+  List<JsonMap> payments,
+  JsonMap inv, {
+  required bool active,
+}) {
+  final payId = _cashCollectionId(inv['id'].toString());
+  final filtered = payments.where((p) => p['id']?.toString() != payId).toList();
+  if (!active || BusinessData.isCancelled(inv) || !_isCashWalkInBill(inv)) {
+    return filtered;
+  }
+  final amt = _exact2((inv['grandTotal'] as num?)?.toDouble() ?? 0);
+  if (amt <= 0) return filtered;
+  final nowMs = DateTime.now().millisecondsSinceEpoch;
+  final entry = <String, dynamic>{
+    'id': payId,
+    'partyId': 'walk_in',
+    'partyName': '${inv['partyName'] ?? 'Cash Customer'} (Cash Bill)',
+    'billNo': inv['billNo']?.toString() ?? '',
+    'linkedInvoiceId': inv['id'].toString(),
+    'isCashBillCollection': true,
+    'amount': amt,
+    'mode': 'Cash',
+    'date': inv['date']?.toString() ??
+        DateFormat('yyyy-MM-dd').format(todayDateOnly()),
+    'note': 'Auto-credited from Cash Bill ${inv['billNo'] ?? ''}',
+    'createdAtMs': inv['createdAtMs'] ?? nowMs,
+    'updatedAtMs': nowMs,
+  };
+  return [entry, ...filtered];
+}
+
 Future<void> _commitBatchedWrites(
   FirebaseFirestore db,
   List<void Function(WriteBatch)> ops,
@@ -835,6 +875,70 @@ class _HomeShellState extends State<HomeShell> {
     return false;
   }
 
+  Future<bool> _confirmCashCollectionWarning(
+    BuildContext context, {
+    required String billNo,
+    required String partyName,
+    required double amount,
+    required bool isEdit,
+  }) async {
+    CounterFeedback.warningMedium();
+    final res = await showGlassDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(
+          isEdit
+              ? 'Cash Collection Notice · $billNo'
+              : 'Cash Collection Warning · $billNo',
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              isEdit
+                  ? 'This is a Cash / Walk-in invoice for "$partyName". Any amount update will automatically adjust Daily Collection (${fmtINR(amount)}) and keep existing party ledger balances untouched.'
+                  : 'This Cash / Walk-in bill (${fmtINR(amount)}) will be credited directly to Daily Collection. No party folder will be created and no edit/adjustment applies after posting.',
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFFBEB),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: const Text(
+                '• Watermark: CASH PAID\n• Folder: None (Walk-in only)\n• Ledger: Existing balances unchanged',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF92400E),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Review Bill'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB45309),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: Text(isEdit ? 'Proceed & Update' : 'Confirm & Post Cash'),
+          ),
+        ],
+      ),
+    );
+    return res == true;
+  }
+
   List<JsonMap> _restoreStockFromInvoice(
     List<JsonMap> currentStock,
     JsonMap inv,
@@ -893,6 +997,7 @@ class _HomeShellState extends State<HomeShell> {
     if (!okPin || !context.mounted) return;
 
     final isShop = BusinessData.isShopTransfer(inv);
+    final isCash = _isCashWalkInBill(inv);
     final reasonCtrl = TextEditingController(text: 'Cancelled by mistake');
     final confirm = await showGlassDialog<bool>(
       context: context,
@@ -905,7 +1010,9 @@ class _HomeShellState extends State<HomeShell> {
             Text(
               isShop
                   ? 'This will reactivate ${inv['billNo']} (Shop Transfer) and re-deduct Godown stock.'
-                  : 'This will reactivate ${inv['billNo']} (${inv['partyName']}), add it back to ledger, and re-deduct item stock.',
+                  : (isCash
+                      ? 'This will reactivate Cash Bill ${inv['billNo']}, re-credit Daily Collection, and re-deduct stock.'
+                      : 'This will reactivate ${inv['billNo']} (${inv['partyName']}), add it back to ledger, and re-deduct item stock.'),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -936,20 +1043,28 @@ class _HomeShellState extends State<HomeShell> {
     final nextStock = _deductStockForInvoice(d.stock, inv);
     final nowIso = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final nextInvoices = d.invoices.map((e) {
-      if (e['id'] != inv['id']) return e;
-      return {
-        ...e,
-        'status': 'active',
-        'reopenedAt': nowIso,
-        'reopenedReason': reason,
-        'updatedAtMs': nowMs,
-      };
-    }).toList();
+    final reopenedInv = {
+      ...inv,
+      'status': 'active',
+      'reopenedAt': nowIso,
+      'reopenedReason': reason,
+      'updatedAtMs': nowMs,
+    };
+    final nextInvoices =
+        d.invoices.map((e) => e['id'] == inv['id'] ? reopenedInv : e).toList();
+    final nextPayments = _syncCashCollectionPayments(
+      d.payments,
+      reopenedInv,
+      active: true,
+    );
 
     _saveFast(
       _withLog(
-        d.copyWith(stock: nextStock, invoices: nextInvoices),
+        d.copyWith(
+          stock: nextStock,
+          invoices: nextInvoices,
+          payments: nextPayments,
+        ),
         'Re-opened ${inv['billNo']}${reason.isNotEmpty ? ' ($reason)' : ''}',
       ),
       previousData: d,
@@ -976,7 +1091,7 @@ class _HomeShellState extends State<HomeShell> {
       builder: (dialogCtx) => AlertDialog(
         title: const Text('Permanently Delete?'),
         content: Text(
-          'Are you sure you want to permanently delete cancelled record ${inv['billNo']} (${inv['partyName']})?\n\nThis action cannot be undone.',
+          'Permanently remove cancelled record ${inv['billNo']} (${inv['partyName']})? Linked cash collection entries will remain excluded.',
         ),
         actions: [
           TextButton(
@@ -994,9 +1109,14 @@ class _HomeShellState extends State<HomeShell> {
     if (confirm != true) return;
     final nextInvoices =
         d.invoices.where((e) => e['id'] != inv['id']).toList();
+    final nextPayments = _syncCashCollectionPayments(
+      d.payments,
+      inv,
+      active: false,
+    );
     _saveFast(
       _withLog(
-        d.copyWith(invoices: nextInvoices),
+        d.copyWith(invoices: nextInvoices, payments: nextPayments),
         'Permanently deleted cancelled ${inv['billNo']}',
       ),
       previousData: d,
@@ -1012,9 +1132,8 @@ class _HomeShellState extends State<HomeShell> {
     required Future<void> Function(JsonMap) onEdit,
     required Future<void> Function(JsonMap) onDeleteCancelled,
   }) {
-    final shopChallans = d.invoices
-        .where((i) => BusinessData.isShopTransfer(i))
-        .toList();
+    final shopChallans =
+        d.invoices.where((i) => BusinessData.isShopTransfer(i)).toList();
     final activeChallans =
         shopChallans.where((i) => !BusinessData.isCancelled(i)).toList();
     final totalQty = activeChallans.fold<int>(0, (s, i) {
@@ -1570,8 +1689,7 @@ class _HomeShellState extends State<HomeShell> {
                 onChanged: (val) async {
                   CounterFeedback.soundEnabled = !val;
                   await Navigator.of(moreCtx).maybePop();
-                  _saveFast(data.copyWith(muteSound: val),
-                      previousData: data);
+                  _saveFast(data.copyWith(muteSound: val), previousData: data);
                 },
               ),
               ListTile(
@@ -1952,8 +2070,8 @@ class _HomeShellState extends State<HomeShell> {
             child: const Text('Cancel'),
           ),
           FilledButton.icon(
-            style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF059669)),
+            style:
+                FilledButton.styleFrom(backgroundColor: const Color(0xFF059669)),
             onPressed: () => Navigator.of(dialogCtx).pop(true),
             icon: const Icon(Icons.check_rounded, size: 18),
             label: const Text('Confirm & Save Bill'),
@@ -1962,6 +2080,17 @@ class _HomeShellState extends State<HomeShell> {
       ),
     );
     if (confirmed != true) return null;
+
+    if (isWalkIn && context.mounted) {
+      final okCash = await _confirmCashCollectionWarning(
+        context,
+        billNo: billNo,
+        partyName: finalPartyName,
+        amount: billTotal,
+        isEdit: false,
+      );
+      if (!okCash) return null;
+    }
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final JsonMap inv = {
@@ -1973,6 +2102,8 @@ class _HomeShellState extends State<HomeShell> {
       'billNo': billNo,
       'biltyNo': draft['biltyNo']?.toString() ?? '',
       'partyId': finalPartyId,
+      'isWalkIn': isWalkIn,
+      'isCashSale': isWalkIn,
       'partyName': finalPartyName,
       'partyPhone': finalPartyPhone,
       'date': todayIso,
@@ -2000,6 +2131,12 @@ class _HomeShellState extends State<HomeShell> {
           ..removeWhere((p) => p['id'].toString() == finalPartyId)
           ..insert(0, {...matchedParty, 'updatedAtMs': nowMs}));
 
+    final nextPayments = _syncCashCollectionPayments(
+      d.payments,
+      inv,
+      active: true,
+    );
+
     final draftId = draft['id']?.toString();
     final updatedQuotes =
         d.quotations.where((e) => e['id']?.toString() != draftId).toList();
@@ -2010,6 +2147,7 @@ class _HomeShellState extends State<HomeShell> {
           stock: updatedStock,
           parties: updatedParties,
           invoices: [inv, ...d.invoices],
+          payments: nextPayments,
           quotations: updatedQuotes,
           partyLastRates: updatedRates,
           nextInvoiceSeq: d.nextInvoiceSeq + 1,
@@ -2376,6 +2514,7 @@ class _HomeShellState extends State<HomeShell> {
     JsonMap oldInv,
   ) async {
     final isShop = BusinessData.isShopTransfer(oldInv);
+    final isCash = _isCashWalkInBill(oldInv);
     DateTime selectedDate =
         parseStrictIsoDate(oldInv['date']?.toString() ?? '') ?? todayDateOnly();
     if (isFutureDate(selectedDate)) selectedDate = todayDateOnly();
@@ -2486,6 +2625,25 @@ class _HomeShellState extends State<HomeShell> {
                       ),
                     ],
                   ),
+                  if (isCash)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFDE68A)),
+                      ),
+                      child: const Text(
+                        'Cash Collection Notice: Amount updates sync directly with Daily Collection.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
                   Row(
                     children: [
                       Expanded(
@@ -2660,7 +2818,7 @@ class _HomeShellState extends State<HomeShell> {
                           padding: const EdgeInsets.symmetric(
                               horizontal: 18, vertical: 12),
                         ),
-                        onPressed: () {
+                        onPressed: () async {
                           final cleanItems = items
                               .where((it) =>
                                   ((it['qty'] as num?)?.toInt() ?? 0) > 0)
@@ -2674,6 +2832,18 @@ class _HomeShellState extends State<HomeShell> {
                               ),
                             );
                             return;
+                          }
+
+                          if (isCash) {
+                            final confirmed = await _confirmCashCollectionWarning(
+                              ctx,
+                              billNo: oldInv['billNo']?.toString() ?? 'Bill',
+                              partyName:
+                                  oldInv['partyName']?.toString() ?? 'Cash',
+                              amount: exactTotal,
+                              isEdit: true,
+                            );
+                            if (!confirmed || !ctx.mounted) return;
                           }
 
                           final newQtyById = <String, int>{};
@@ -2698,7 +2868,7 @@ class _HomeShellState extends State<HomeShell> {
                             };
                           }).toList();
 
-                          final prevDue = isShop
+                          final prevDue = (isShop || isCash)
                               ? 0.0
                               : _exact2(
                                   (oldInv['previousBalance'] as num?)
@@ -2724,16 +2894,25 @@ class _HomeShellState extends State<HomeShell> {
                                   e['id'] == oldInv['id'] ? updatedInv : e)
                               .toList();
 
+                          final nextPayments = _syncCashCollectionPayments(
+                            d.payments,
+                            updatedInv,
+                            active: true,
+                          );
+
                           _saveFast(
                             _withLog(
                               d.copyWith(
-                                  stock: nextStock, invoices: nextInvoices),
+                                stock: nextStock,
+                                invoices: nextInvoices,
+                                payments: nextPayments,
+                              ),
                               'Edited ${oldInv['billNo']} (${fmtINR(exactTotal)})',
                             ),
                             previousData: d,
                           );
                           CounterFeedback.billSaved();
-                          Navigator.of(sheetCtx).pop();
+                          if (sheetCtx.mounted) Navigator.of(sheetCtx).pop();
                         },
                         icon: const Icon(Icons.check_rounded),
                         label: const Text('Update Bill'),
@@ -3064,6 +3243,7 @@ class _HomeShellState extends State<HomeShell> {
                   ? kShopPartyId
                   : (effectiveWalkIn ? 'walk_in' : (partyId ?? 'walk_in')),
               'isWalkIn': !shopTransferMode && effectiveWalkIn,
+              'isCashSale': !shopTransferMode && effectiveWalkIn,
               'partyName': partyObj['name'],
               'partyPhone': partyObj['phone'] ?? '',
               'date': billDateIso,
@@ -3316,6 +3496,25 @@ class _HomeShellState extends State<HomeShell> {
                           ),
                         ],
                       ),
+                    if (!shopTransferMode && effectiveWalkIn)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        margin: const EdgeInsets.only(top: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFFBEB),
+                          border: Border.all(color: const Color(0xFFFDE68A)),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          'Cash / Walk-in Mode: CASH PAID watermark · Credits Daily Collection · No party folder created.',
+                          style: TextStyle(
+                            color: Color(0xFF92400E),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     if (overCreditLimit)
                       Container(
                         padding: const EdgeInsets.all(6),
@@ -3377,8 +3576,8 @@ class _HomeShellState extends State<HomeShell> {
                         children: [
                           FilterChip(
                             visualDensity: VisualDensity.compact,
-                            selectedColor: kSkyTint,
-                            checkmarkColor: kSkyDark,
+                            selectedColor: const Color(0xFFFEF3C7),
+                            checkmarkColor: const Color(0xFFB45309),
                             label: const Text('Cash / Walk-in Party',
                                 style: TextStyle(fontSize: 11.5)),
                             selected: effectiveWalkIn,
@@ -3590,11 +3789,16 @@ class _HomeShellState extends State<HomeShell> {
                               Text(
                                 shopTransferMode
                                     ? 'Wholesale: ${fmtINR(billTotal)}'
-                                    : 'Net: ${fmtINR(netPayable)}',
+                                    : (effectiveWalkIn
+                                        ? 'Cash Paid: ${fmtINR(billTotal)}'
+                                        : 'Net: ${fmtINR(netPayable)}'),
                                 style: TextStyle(
                                   fontWeight: FontWeight.w800,
-                                  color:
-                                      shopTransferMode ? shopAccent : kSkyDark,
+                                  color: shopTransferMode
+                                      ? shopAccent
+                                      : (effectiveWalkIn
+                                          ? const Color(0xFFB45309)
+                                          : kSkyDark),
                                 ),
                               ),
                             ],
@@ -3666,12 +3870,25 @@ class _HomeShellState extends State<HomeShell> {
                                                       : partyObj['name']
                                                           .toString());
 
-                                          final nowMs = DateTime.now()
-                                              .millisecondsSinceEpoch;
                                           final docNo = shopTransferMode
                                               ? 'SHP-${d.nextShopSeq.toString().padLeft(4, '0')}'
                                               : 'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}';
 
+                                          if (!shopTransferMode &&
+                                              effectiveWalkIn) {
+                                            final okCash =
+                                                await _confirmCashCollectionWarning(
+                                              ctx,
+                                              billNo: docNo,
+                                              partyName: finalPartyName,
+                                              amount: cleanTotal,
+                                              isEdit: false,
+                                            );
+                                            if (!okCash || !ctx.mounted) return;
+                                          }
+
+                                          final nowMs = DateTime.now()
+                                              .millisecondsSinceEpoch;
                                           final JsonMap inv = {
                                             'id':
                                                 '${shopTransferMode ? 'shp' : 'inv'}_$nowMs',
@@ -3682,6 +3899,10 @@ class _HomeShellState extends State<HomeShell> {
                                             'billNo': docNo,
                                             'biltyNo': biltyCtrl.text.trim(),
                                             'partyId': finalPartyId,
+                                            'isWalkIn': !shopTransferMode &&
+                                                effectiveWalkIn,
+                                            'isCashSale': !shopTransferMode &&
+                                                effectiveWalkIn,
                                             'partyName': finalPartyName,
                                             'partyPhone': shopTransferMode
                                                 ? ''
@@ -3720,6 +3941,7 @@ class _HomeShellState extends State<HomeShell> {
                                             }
                                           }
 
+                                          // Never create a party folder for Cash / Walk-in bills
                                           final updatedParties =
                                               (shopTransferMode ||
                                                       effectiveWalkIn)
@@ -3733,6 +3955,13 @@ class _HomeShellState extends State<HomeShell> {
                                                       ...partyObj,
                                                       'updatedAtMs': nowMs,
                                                     }));
+
+                                          final nextPayments =
+                                              _syncCashCollectionPayments(
+                                            d.payments,
+                                            inv,
+                                            active: true,
+                                          );
 
                                           final updatedQuotes = (shopTransferMode ||
                                                   loadedDraftId == null)
@@ -3749,6 +3978,7 @@ class _HomeShellState extends State<HomeShell> {
                                                 stock: updatedStock,
                                                 parties: updatedParties,
                                                 invoices: [inv, ...d.invoices],
+                                                payments: nextPayments,
                                                 quotations: updatedQuotes,
                                                 partyLastRates: updatedRates,
                                                 nextInvoiceSeq: shopTransferMode
@@ -3760,7 +3990,9 @@ class _HomeShellState extends State<HomeShell> {
                                               ),
                                               shopTransferMode
                                                   ? 'Shop Transfer $docNo (${fmtINR(cleanTotal)})'
-                                                  : 'Created $docNo for $finalPartyName (${fmtINR(cleanTotal)})',
+                                                  : (effectiveWalkIn
+                                                      ? 'Cash Bill $docNo (${fmtINR(cleanTotal)}) → Daily Collection'
+                                                      : 'Created $docNo for $finalPartyName (${fmtINR(cleanTotal)})'),
                                             ),
                                             previousData: d,
                                           );
@@ -4177,19 +4409,28 @@ class _HomeShellState extends State<HomeShell> {
                   final nowIso =
                       DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
                   final nowMs = DateTime.now().millisecondsSinceEpoch;
-                  final nextInvoices = data.invoices.map((e) {
-                    if (e['id'] != inv['id']) return e;
-                    return {
-                      ...e,
-                      'status': 'cancelled',
-                      'cancelledAt': nowIso,
-                      'cancelReason': reason,
-                      'updatedAtMs': nowMs,
-                    };
-                  }).toList();
+                  final cancelledInv = {
+                    ...inv,
+                    'status': 'cancelled',
+                    'cancelledAt': nowIso,
+                    'cancelReason': reason,
+                    'updatedAtMs': nowMs,
+                  };
+                  final nextInvoices = data.invoices
+                      .map((e) => e['id'] == inv['id'] ? cancelledInv : e)
+                      .toList();
+                  final nextPayments = _syncCashCollectionPayments(
+                    data.payments,
+                    cancelledInv,
+                    active: false,
+                  );
                   _saveFast(
                     _withLog(
-                      data.copyWith(stock: nextStock, invoices: nextInvoices),
+                      data.copyWith(
+                        stock: nextStock,
+                        invoices: nextInvoices,
+                        payments: nextPayments,
+                      ),
                       'Cancelled ${inv['billNo']} ($reason)',
                     ),
                     previousData: data,
