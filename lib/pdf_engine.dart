@@ -12,6 +12,8 @@ const PdfColor _pdfSkyBg = PdfColor.fromInt(0xFFEFF8FF);
 const PdfColor _pdfSkyDark = PdfColor.fromInt(0xFF0369A1);
 const PdfColor _pdfShopBg = PdfColor.fromInt(0xFFECFDF5);
 const PdfColor _pdfShopDark = PdfColor.fromInt(0xFF047857);
+const PdfColor _pdfCashBg = PdfColor.fromInt(0xFFFEF3C7);
+const PdfColor _pdfCashDark = PdfColor.fromInt(0xFFB45309);
 const PdfColor _pdfBorder = PdfColor.fromInt(0xFF94A3B8);
 
 String _dispDate(String? raw) {
@@ -24,6 +26,13 @@ String _dispDate(String? raw) {
 bool _isShopChallan(JsonMap inv) =>
     (inv['docType']?.toString() ?? '') == kDocTypeShopTransfer ||
     (inv['partyId']?.toString() ?? '') == kShopPartyId;
+
+bool _isCashWalkInInvoice(JsonMap inv) {
+  if (_isShopChallan(inv)) return false;
+  if (inv['isWalkIn'] == true || inv['isCashSale'] == true) return true;
+  final pid = inv['partyId']?.toString() ?? '';
+  return pid.isEmpty || pid == 'walk_in';
+}
 
 Future<Uint8List> buildFullStockPdfBytes(List<JsonMap> stock) async {
   final doc = pw.Document();
@@ -357,6 +366,37 @@ Future<Uint8List> buildClosingSummaryPdfBytes({
   return doc.save();
 }
 
+pw.Widget _cashWatermarkOverlay(double fontSize) {
+  return pw.Positioned.fill(
+    child: pw.IgnorePointer(
+      child: pw.Center(
+        child: pw.Transform.rotate(
+          angle: -0.46,
+          child: pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(
+                color: const PdfColor.fromInt(0x28B45309),
+                width: 2.2,
+              ),
+              borderRadius: pw.BorderRadius.circular(6),
+            ),
+            child: pw.Text(
+              'CASH PAID',
+              style: pw.TextStyle(
+                fontSize: fontSize,
+                fontWeight: pw.FontWeight.bold,
+                letterSpacing: 4,
+                color: const PdfColor.fromInt(0x28B45309),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 pw.Widget _buildInvoiceCopyBlock({
   required JsonMap inv,
   required String copyTag,
@@ -367,6 +407,7 @@ pw.Widget _buildInvoiceCopyBlock({
       .map((e) => JsonMap.from(e as Map))
       .toList();
   final isShop = _isShopChallan(inv);
+  final isCash = _isCashWalkInInvoice(inv);
   final isEstimate = inv['docType'] == kDocTypeEstimate;
   final isCancelled = inv['status'] == 'cancelled';
   final billNo = inv['billNo']?.toString() ?? '-';
@@ -379,8 +420,9 @@ pw.Widget _buildInvoiceCopyBlock({
   final discount = (inv['discount'] as num?)?.toDouble() ?? 0;
   final transport = (inv['transport'] as num?)?.toDouble() ?? 0;
   final grandTotal = (inv['grandTotal'] as num?)?.toDouble() ?? 0;
-  final prevBal = isShop ? 0.0 : ((inv['previousBalance'] as num?)?.toDouble() ?? 0);
-  final netPayable = isShop
+  final prevBal =
+      (isShop || isCash) ? 0.0 : ((inv['previousBalance'] as num?)?.toDouble() ?? 0);
+  final netPayable = (isShop || isCash)
       ? grandTotal
       : ((inv['netPayable'] as num?)?.toDouble() ?? grandTotal);
   final rawSum = items.fold<double>(
@@ -477,7 +519,7 @@ pw.Widget _buildInvoiceCopyBlock({
     child: itemsTable,
   );
 
-  return pw.Container(
+  final cardBody = pw.Container(
     padding: pw.EdgeInsets.all(compact ? 10 : 14),
     decoration: pw.BoxDecoration(
       border: pw.Border.all(color: PdfColors.grey700, width: 1.0),
@@ -533,22 +575,52 @@ pw.Widget _buildInvoiceCopyBlock({
                     ),
                   ),
                   pw.SizedBox(height: 2),
-                  pw.Container(
-                    padding: const pw.EdgeInsets.symmetric(
-                        horizontal: 6, vertical: 2),
-                    decoration: pw.BoxDecoration(
-                      color: PdfColors.white,
-                      border: pw.Border.all(color: accentDark, width: 0.6),
-                      borderRadius: pw.BorderRadius.circular(2),
-                    ),
-                    child: pw.Text(
-                      isShop ? (copyTag == 'ORIGINAL COPY' ? 'GODOWN COPY' : 'SHOP COPY') : copyTag,
-                      style: pw.TextStyle(
-                        fontSize: fs - 1.5,
-                        color: accentDark,
-                        fontWeight: pw.FontWeight.bold,
+                  pw.Row(
+                    mainAxisSize: pw.MainAxisSize.min,
+                    children: [
+                      if (isCash && !isCancelled) ...[
+                        pw.Container(
+                          padding: const pw.EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          margin: const pw.EdgeInsets.only(right: 4),
+                          decoration: pw.BoxDecoration(
+                            color: _pdfCashBg,
+                            border:
+                                pw.Border.all(color: _pdfCashDark, width: 0.7),
+                            borderRadius: pw.BorderRadius.circular(2),
+                          ),
+                          child: pw.Text(
+                            'CASH PAID',
+                            style: pw.TextStyle(
+                              fontSize: fs - 1.5,
+                              color: _pdfCashDark,
+                              fontWeight: pw.FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                      pw.Container(
+                        padding: const pw.EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: pw.BoxDecoration(
+                          color: PdfColors.white,
+                          border: pw.Border.all(color: accentDark, width: 0.6),
+                          borderRadius: pw.BorderRadius.circular(2),
+                        ),
+                        child: pw.Text(
+                          isShop
+                              ? (copyTag == 'ORIGINAL COPY'
+                                  ? 'GODOWN COPY'
+                                  : 'SHOP COPY')
+                              : copyTag,
+                          style: pw.TextStyle(
+                            fontSize: fs - 1.5,
+                            color: accentDark,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                   if (isCancelled)
                     pw.Padding(
@@ -580,7 +652,7 @@ pw.Widget _buildInvoiceCopyBlock({
                 child: pw.Text(
                   isShop
                       ? 'To: $partyName (Internal Transfer)'
-                      : 'Party: $partyName${partyPhone.isNotEmpty ? ' ($partyPhone)' : ''}',
+                      : 'Party: $partyName${partyPhone.isNotEmpty ? ' ($partyPhone)' : ''}${isCash ? ' · CASH' : ''}',
                   style: pw.TextStyle(
                       fontSize: fs, fontWeight: pw.FontWeight.bold),
                 ),
@@ -620,7 +692,9 @@ pw.Widget _buildInvoiceCopyBlock({
                     pw.Text(
                       isShop
                           ? 'Internal Stock Transfer · Not a Market Sale Invoice'
-                          : 'Terms: 21-Day Payment Cycle · Subject to Surat Jurisdiction',
+                          : (isCash
+                              ? 'Received in Cash · Added to Daily Collection · Subject to Surat Jurisdiction'
+                              : 'Terms: 21-Day Payment Cycle · Subject to Surat Jurisdiction'),
                       style: pw.TextStyle(
                         fontSize: fs - 1.2,
                         color: PdfColors.grey700,
@@ -693,7 +767,10 @@ pw.Widget _buildInvoiceCopyBlock({
                       child: pw.Row(
                         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                         children: [
-                          pw.Text(isShop ? 'Total Value:' : 'Bill Total:',
+                          pw.Text(
+                              isShop
+                                  ? 'Total Value:'
+                                  : (isCash ? 'Cash Received:' : 'Bill Total:'),
                               style: pw.TextStyle(
                                   fontSize: fs + 1.0,
                                   fontWeight: pw.FontWeight.bold,
@@ -706,7 +783,7 @@ pw.Widget _buildInvoiceCopyBlock({
                         ],
                       ),
                     ),
-                    if (!isShop && prevBal > 0) ...[
+                    if (!isShop && !isCash && prevBal > 0) ...[
                       pw.SizedBox(height: 3),
                       pw.Row(
                         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -740,6 +817,14 @@ pw.Widget _buildInvoiceCopyBlock({
       ],
     ),
   );
+
+  if (!isCash || isCancelled) return cardBody;
+  return pw.Stack(
+    children: [
+      cardBody,
+      _cashWatermarkOverlay(compact ? 34 : 46),
+    ],
+  );
 }
 
 Future<Uint8List> buildInvoicePdfBytes(
@@ -751,6 +836,7 @@ Future<Uint8List> buildInvoicePdfBytes(
       .map((e) => JsonMap.from(e as Map))
       .toList();
   final isShop = _isShopChallan(inv);
+  final isCash = _isCashWalkInInvoice(inv);
 
   if (format == PrintFormat.thermal80) {
     final billNo = inv['billNo']?.toString() ?? '-';
@@ -759,9 +845,10 @@ Future<Uint8List> buildInvoicePdfBytes(
         ? kShopPartyName
         : (inv['partyName']?.toString() ?? 'Cash Customer');
     final grandTotal = (inv['grandTotal'] as num?)?.toDouble() ?? 0;
-    final prevBal =
-        isShop ? 0.0 : ((inv['previousBalance'] as num?)?.toDouble() ?? 0);
-    final netPayable = isShop
+    final prevBal = (isShop || isCash)
+        ? 0.0
+        : ((inv['previousBalance'] as num?)?.toDouble() ?? 0);
+    final netPayable = (isShop || isCash)
         ? grandTotal
         : ((inv['netPayable'] as num?)?.toDouble() ?? grandTotal);
 
@@ -783,6 +870,18 @@ Future<Uint8List> buildInvoicePdfBytes(
               textAlign: pw.TextAlign.center,
               style: const pw.TextStyle(fontSize: 7.5),
             ),
+            if (isCash)
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(top: 2),
+                child: pw.Text(
+                  '*** CASH PAID ***',
+                  textAlign: pw.TextAlign.center,
+                  style: pw.TextStyle(
+                      fontSize: 8.5,
+                      fontWeight: pw.FontWeight.bold,
+                      color: _pdfCashDark),
+                ),
+              ),
             if (!isShop)
               pw.Text('Ph: $kFirmPhones',
                   textAlign: pw.TextAlign.center,
@@ -824,7 +923,10 @@ Future<Uint8List> buildInvoicePdfBytes(
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
-                pw.Text(isShop ? 'TOTAL VALUE' : 'BILL TOTAL',
+                pw.Text(
+                    isShop
+                        ? 'TOTAL VALUE'
+                        : (isCash ? 'CASH PAID' : 'BILL TOTAL'),
                     style: pw.TextStyle(
                         fontSize: 9, fontWeight: pw.FontWeight.bold)),
                 pw.Text(fmtPdfRs(grandTotal),
@@ -832,7 +934,7 @@ Future<Uint8List> buildInvoicePdfBytes(
                         fontSize: 9, fontWeight: pw.FontWeight.bold)),
               ],
             ),
-            if (!isShop && prevBal > 0) ...[
+            if (!isShop && !isCash && prevBal > 0) ...[
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
@@ -857,7 +959,9 @@ Future<Uint8List> buildInvoicePdfBytes(
             pw.Text(
               isShop
                   ? 'Internal Transfer - Godown to Shop'
-                  : 'Thank you for your business!',
+                  : (isCash
+                      ? 'Received in Cash - Thank you!'
+                      : 'Thank you for your business!'),
               textAlign: pw.TextAlign.center,
               style: const pw.TextStyle(fontSize: 7.5),
             ),
@@ -868,7 +972,6 @@ Future<Uint8List> buildInvoicePdfBytes(
     return doc.save();
   }
 
-  // Exact 50% / 50% A4 split with centered cut line
   if (format == PrintFormat.a4Duplicate && items.length <= 8) {
     doc.addPage(
       pw.Page(
