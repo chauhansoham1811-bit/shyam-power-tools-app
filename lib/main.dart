@@ -17,6 +17,7 @@ import 'models.dart';
 import 'pdf_engine.dart';
 import 'tabs_dashboard_stock.dart';
 import 'tabs_folders_payments.dart';
+import 'tabs_targets.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -659,8 +660,6 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
-  /// Instant non-blocking save: queues Firestore batch in background
-  /// so the UI never freezes on bill/challan saves.
   Future<bool> _save(
     BusinessData next, {
     BusinessData? previousData,
@@ -727,7 +726,6 @@ class _HomeShellState extends State<HomeShell> {
           ops.add((b) => b.delete(doc.reference));
         }
       } else {
-        // Fast diff using updatedAtMs + qty/rate instead of heavy jsonEncode
         final prevStockById = {
           for (final s in (previousData?.stock ?? const <JsonMap>[]))
             s['id'].toString(): s
@@ -1006,7 +1004,6 @@ class _HomeShellState extends State<HomeShell> {
     CounterFeedback.billSaved();
   }
 
-  /// Permanent non-deletable Own Retail Shop Folder sheet
   void _showOwnShopFolderSheet(
     BuildContext context,
     BusinessData d, {
@@ -1259,7 +1256,8 @@ class _HomeShellState extends State<HomeShell> {
                                             size: 19, color: Colors.redAccent),
                                         onPressed: () {
                                           Navigator.of(sheetCtx).pop();
-                                          onCancel(inv, 'Cancelled from Shop Folder');
+                                          onCancel(
+                                              inv, 'Cancelled from Shop Folder');
                                         },
                                       ),
                                   ],
@@ -2222,8 +2220,8 @@ class _HomeShellState extends State<HomeShell> {
                                                 );
                                                 _saveFast(nextData,
                                                     previousData: currentData);
-                                                setLocal(
-                                                    () => currentData = nextData);
+                                                setLocal(() =>
+                                                    currentData = nextData);
                                               },
                                       ),
                                     ],
@@ -2372,7 +2370,6 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  /// Full-height Edit Bill / Challan sheet where items can be ADDED, edited, or REMOVED
   Future<void> _editInvoiceMultiDialog(
     BuildContext context,
     BusinessData d,
@@ -2638,7 +2635,8 @@ class _HomeShellState extends State<HomeShell> {
                                 item: it,
                                 availableStock: avail,
                                 onChanged: () => setLocal(() {}),
-                                onRemove: () => setLocal(() => items.removeAt(i)),
+                                onRemove: () =>
+                                    setLocal(() => items.removeAt(i)),
                               );
                             },
                           ),
@@ -3164,7 +3162,6 @@ class _HomeShellState extends State<HomeShell> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Fixed clean header (NO right-edge overflow!)
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 8),
@@ -3183,9 +3180,7 @@ class _HomeShellState extends State<HomeShell> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  shopTransferMode
-                                      ? '$previewNumber · ${draftItems.length} item(s)'
-                                      : '$previewNumber · ${draftItems.length} item(s)',
+                                  '$previewNumber · ${draftItems.length} item(s)',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -3748,7 +3743,6 @@ class _HomeShellState extends State<HomeShell> {
                                                       loadedDraftId)
                                                   .toList();
 
-                                          // NON-BLOCKING instant save so UI never freezes!
                                           _saveFast(
                                             _withLog(
                                               d.copyWith(
@@ -4209,7 +4203,6 @@ class _HomeShellState extends State<HomeShell> {
                   }
                 }
 
-                // Permanent non-deletable Own Retail Shop summary card pinned on top of Folders tab
                 final shopActiveCount = data.invoices
                     .where((i) =>
                         BusinessData.isShopTransfer(i) &&
@@ -4340,6 +4333,7 @@ class _HomeShellState extends State<HomeShell> {
                     ],
                   ),
                   PaymentsTab(data: data, onSave: saveWithPrev),
+                  TargetsTab(data: data, onSave: saveWithPrev),
                 ];
 
                 final syncLabel = _saving
