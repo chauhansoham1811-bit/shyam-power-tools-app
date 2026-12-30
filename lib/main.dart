@@ -77,7 +77,7 @@ class ShyamPowerToolsApp extends StatelessWidget {
           surfaceTintColor: Colors.transparent,
         ),
         dialogTheme: DialogTheme(
-          backgroundColor: Colors.white.withOpacity(0.96),
+          backgroundColor: Colors.white.withOpacity(0.97),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
             side: const BorderSide(color: kSkyBorder, width: 1.2),
@@ -91,15 +91,15 @@ class ShyamPowerToolsApp extends StatelessWidget {
         ),
         cardTheme: CardTheme(
           elevation: 0,
-          color: kSurfaceWhite.withOpacity(0.90),
+          color: kSurfaceWhite,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: Colors.white.withOpacity(0.94), width: 1.1),
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: kSkyBorder, width: 0.9),
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: Colors.white.withOpacity(0.92),
+          fillColor: Colors.white,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
             borderSide: const BorderSide(color: kSkyBorder),
@@ -110,7 +110,7 @@ class ShyamPowerToolsApp extends StatelessWidget {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: kSkyPrimary, width: 1.8),
+            borderSide: const BorderSide(color: kSkyPrimary, width: 1.6),
           ),
         ),
       ),
@@ -138,14 +138,14 @@ class _SplashGateState extends State<SplashGate>
     super.initState();
     _animCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 520),
+      duration: const Duration(milliseconds: 380),
     );
     _fade = CurvedAnimation(parent: _animCtrl, curve: Curves.easeOut);
-    _scale = Tween<double>(begin: 0.85, end: 1.0).animate(
-      CurvedAnimation(parent: _animCtrl, curve: Curves.easeOutBack),
+    _scale = Tween<double>(begin: 0.90, end: 1.0).animate(
+      CurvedAnimation(parent: _animCtrl, curve: Curves.easeOutCubic),
     );
     _animCtrl.forward();
-    Future.delayed(const Duration(milliseconds: 680), () {
+    Future.delayed(const Duration(milliseconds: 480), () {
       if (mounted) setState(() => _done = true);
     });
   }
@@ -174,27 +174,20 @@ class _SplashGateState extends State<SplashGate>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 88,
-                      height: 88,
+                      width: 84,
+                      height: 84,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(28),
+                        borderRadius: BorderRadius.circular(26),
                         gradient: const LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [Color(0xFF38BDF8), kSkyDark],
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: kSkyPrimary.withOpacity(0.32),
-                            blurRadius: 18,
-                            offset: const Offset(0, 8),
-                          ),
-                        ],
                       ),
                       child: const Icon(Icons.handyman_rounded,
-                          size: 46, color: Colors.white),
+                          size: 44, color: Colors.white),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                     const Text(
                       kFirmName,
                       style: TextStyle(
@@ -205,7 +198,7 @@ class _SplashGateState extends State<SplashGate>
                     ),
                     const SizedBox(height: 2),
                     const Text(
-                      'Glass Billing Suite',
+                      'Billing Suite',
                       style: TextStyle(
                         color: kSkyDark,
                         fontWeight: FontWeight.w600,
@@ -666,6 +659,8 @@ class _HomeShellState extends State<HomeShell> {
     });
   }
 
+  /// Instant non-blocking save: queues Firestore batch in background
+  /// so the UI never freezes on bill/challan saves.
   Future<bool> _save(
     BusinessData next, {
     BusinessData? previousData,
@@ -683,6 +678,10 @@ class _HomeShellState extends State<HomeShell> {
       if (!completer.isCompleted) completer.complete(false);
     });
     return completer.future;
+  }
+
+  void _saveFast(BusinessData next, {BusinessData? previousData}) {
+    unawaited(_save(next, previousData: previousData));
   }
 
   Future<bool> _executeSave(
@@ -728,6 +727,7 @@ class _HomeShellState extends State<HomeShell> {
           ops.add((b) => b.delete(doc.reference));
         }
       } else {
+        // Fast diff using updatedAtMs + qty/rate instead of heavy jsonEncode
         final prevStockById = {
           for (final s in (previousData?.stock ?? const <JsonMap>[]))
             s['id'].toString(): s
@@ -737,9 +737,14 @@ class _HomeShellState extends State<HomeShell> {
         };
         for (final entry in nextStockById.entries) {
           final prev = prevStockById[entry.key];
-          if (prev == null || jsonEncode(prev) != jsonEncode(entry.value)) {
+          final cur = entry.value;
+          if (prev == null ||
+              prev['updatedAtMs'] != cur['updatedAtMs'] ||
+              prev['qty'] != cur['qty'] ||
+              prev['rate'] != cur['rate'] ||
+              prev['name'] != cur['name']) {
             final ref = _docRef.collection(kStockCol).doc(entry.key);
-            ops.add((b) => b.set(ref, entry.value));
+            ops.add((b) => b.set(ref, cur));
           }
         }
         for (final oldId in prevStockById.keys) {
@@ -758,9 +763,13 @@ class _HomeShellState extends State<HomeShell> {
         };
         for (final entry in nextInvById.entries) {
           final prev = prevInvById[entry.key];
-          if (prev == null || jsonEncode(prev) != jsonEncode(entry.value)) {
+          final cur = entry.value;
+          if (prev == null ||
+              prev['updatedAtMs'] != cur['updatedAtMs'] ||
+              prev['status'] != cur['status'] ||
+              prev['grandTotal'] != cur['grandTotal']) {
             final ref = _docRef.collection(kInvoicesCol).doc(entry.key);
-            ops.add((b) => b.set(ref, entry.value));
+            ops.add((b) => b.set(ref, cur));
           }
         }
         for (final oldId in prevInvById.keys) {
@@ -780,27 +789,9 @@ class _HomeShellState extends State<HomeShell> {
       return true;
     } on TimeoutException {
       _localPendingSync++;
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Saved offline ($_localPendingSync pending). Auto-syncs when online.',
-            ),
-          ),
-        );
-      }
       return true;
     } catch (_) {
       _localPendingSync++;
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Saved offline ($_localPendingSync pending). Will sync when online.',
-            ),
-          ),
-        );
-      }
       return false;
     } finally {
       _inFlightSaves = math.max(0, _inFlightSaves - 1);
@@ -850,6 +841,7 @@ class _HomeShellState extends State<HomeShell> {
     List<JsonMap> currentStock,
     JsonMap inv,
   ) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final items = ((inv['items'] as List?) ?? const [])
         .map((e) => JsonMap.from(e as Map))
         .toList();
@@ -863,6 +855,7 @@ class _HomeShellState extends State<HomeShell> {
       if (id.isNotEmpty && map.containsKey(id)) {
         final cur = (map[id]!['qty'] as num?)?.toInt() ?? 0;
         map[id]!['qty'] = cur + qty;
+        map[id]!['updatedAtMs'] = nowMs;
       }
     }
     return map.values.toList();
@@ -872,6 +865,7 @@ class _HomeShellState extends State<HomeShell> {
     List<JsonMap> currentStock,
     JsonMap inv,
   ) {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final items = ((inv['items'] as List?) ?? const [])
         .map((e) => JsonMap.from(e as Map))
         .toList();
@@ -885,6 +879,7 @@ class _HomeShellState extends State<HomeShell> {
       if (id.isNotEmpty && map.containsKey(id)) {
         final cur = (map[id]!['qty'] as num?)?.toInt() ?? 0;
         map[id]!['qty'] = (cur - qty).clamp(0, 999999);
+        map[id]!['updatedAtMs'] = nowMs;
       }
     }
     return map.values.toList();
@@ -954,7 +949,7 @@ class _HomeShellState extends State<HomeShell> {
       };
     }).toList();
 
-    await _save(
+    _saveFast(
       _withLog(
         d.copyWith(stock: nextStock, invoices: nextInvoices),
         'Re-opened ${inv['billNo']}${reason.isNotEmpty ? ' ($reason)' : ''}',
@@ -1001,7 +996,7 @@ class _HomeShellState extends State<HomeShell> {
     if (confirm != true) return;
     final nextInvoices =
         d.invoices.where((e) => e['id'] != inv['id']).toList();
-    await _save(
+    _saveFast(
       _withLog(
         d.copyWith(invoices: nextInvoices),
         'Permanently deleted cancelled ${inv['billNo']}',
@@ -1009,6 +1004,277 @@ class _HomeShellState extends State<HomeShell> {
       previousData: d,
     );
     CounterFeedback.billSaved();
+  }
+
+  /// Permanent non-deletable Own Retail Shop Folder sheet
+  void _showOwnShopFolderSheet(
+    BuildContext context,
+    BusinessData d, {
+    required Future<void> Function(JsonMap, String) onCancel,
+    required Future<void> Function(JsonMap) onReopen,
+    required Future<void> Function(JsonMap) onEdit,
+    required Future<void> Function(JsonMap) onDeleteCancelled,
+  }) {
+    final shopChallans = d.invoices
+        .where((i) => BusinessData.isShopTransfer(i))
+        .toList();
+    final activeChallans =
+        shopChallans.where((i) => !BusinessData.isCancelled(i)).toList();
+    final totalQty = activeChallans.fold<int>(0, (s, i) {
+      final items = (i['items'] as List?) ?? const [];
+      return s +
+          items.fold<int>(
+              0, (q, e) => q + (((e as Map)['qty'] as num?)?.toInt() ?? 0));
+    });
+    final totalVal = activeChallans.fold<double>(
+      0,
+      (s, i) => s + ((i['grandTotal'] as num?)?.toDouble() ?? 0),
+    );
+
+    showGlassSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetCtx) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(sheetCtx).size.height * 0.88,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 6),
+                child: Row(
+                  children: [
+                    const Icon(Icons.storefront_rounded,
+                        color: Color(0xFF047857)),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            kShopPartyName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: kInkDark,
+                            ),
+                          ),
+                          Text(
+                            'Permanent Folder · Cannot be deleted',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF047857),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.of(sheetCtx).pop(),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFA7F3D0)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Active Challans',
+                              style:
+                                  TextStyle(fontSize: 11, color: kInkMuted)),
+                          Text('${activeChallans.length} · $totalQty pcs',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF047857))),
+                        ],
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          const Text('Total Wholesale Value',
+                              style:
+                                  TextStyle(fontSize: 11, color: kInkMuted)),
+                          Text(fmtINR(totalVal),
+                              style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF047857))),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF059669),
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () {
+                      Navigator.of(sheetCtx).pop();
+                      _openCreateInvoiceSheet(
+                        context,
+                        d,
+                        shopTransferMode: true,
+                      );
+                    },
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('New Shop Transfer Challan (SHP)'),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: shopChallans.isEmpty
+                    ? const GlassEmptyState(
+                        icon: Icons.local_shipping_rounded,
+                        title: 'No Shop Challans Yet',
+                        subtitle:
+                            'All Godown → Retail Shop transfers appear here.',
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(14, 2, 14, 18),
+                        itemCount: shopChallans.length,
+                        itemBuilder: (_, i) {
+                          final inv = shopChallans[i];
+                          final cancelled = BusinessData.isCancelled(inv);
+                          final items = (inv['items'] as List?) ?? const [];
+                          final qty = items.fold<int>(
+                              0,
+                              (s, e) =>
+                                  s + (((e as Map)['qty'] as num?)?.toInt() ?? 0));
+                          final amt =
+                              (inv['grandTotal'] as num?)?.toDouble() ?? 0;
+
+                          return Container(
+                            margin: const EdgeInsets.symmetric(vertical: 3.5),
+                            padding: const EdgeInsets.fromLTRB(12, 9, 6, 4),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: cancelled
+                                    ? const Color(0xFFFECACA)
+                                    : const Color(0xFF6EE7B7),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        '${inv['billNo']} · ${inv['date']}',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          decoration: cancelled
+                                              ? TextDecoration.lineThrough
+                                              : null,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      fmtINR(amt),
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        color: cancelled
+                                            ? kInkMuted
+                                            : const Color(0xFF047857),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  '${items.length} item(s) · $qty pcs${(inv['biltyNo']?.toString().isNotEmpty ?? false) ? ' · ${inv['biltyNo']}' : ''}',
+                                  style: const TextStyle(
+                                      fontSize: 11.5, color: kInkMuted),
+                                ),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(Icons.preview_rounded,
+                                          size: 19, color: kSkyDark),
+                                      onPressed: () =>
+                                          openInvoicePreviewDialog(
+                                              sheetCtx, inv),
+                                    ),
+                                    if (!cancelled)
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(Icons.edit_outlined,
+                                            size: 19, color: kSkyPrimary),
+                                        onPressed: () {
+                                          Navigator.of(sheetCtx).pop();
+                                          onEdit(inv);
+                                        },
+                                      ),
+                                    if (cancelled) ...[
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(Icons.restore_rounded,
+                                            size: 19,
+                                            color: Color(0xFF047857)),
+                                        onPressed: () {
+                                          Navigator.of(sheetCtx).pop();
+                                          onReopen(inv);
+                                        },
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                            Icons.delete_forever_rounded,
+                                            size: 19,
+                                            color: Colors.redAccent),
+                                        onPressed: () {
+                                          Navigator.of(sheetCtx).pop();
+                                          onDeleteCancelled(inv);
+                                        },
+                                      ),
+                                    ] else
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(Icons.block_rounded,
+                                            size: 19, color: Colors.redAccent),
+                                        onPressed: () {
+                                          Navigator.of(sheetCtx).pop();
+                                          onCancel(inv, 'Cancelled from Shop Folder');
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _resetEntireAppDialog(
@@ -1270,7 +1536,7 @@ class _HomeShellState extends State<HomeShell> {
     VoidCallback action,
   ) async {
     await Navigator.of(sheetCtx).maybePop();
-    await Future.delayed(const Duration(milliseconds: 140));
+    await Future.delayed(const Duration(milliseconds: 100));
     if (mounted) action();
   }
 
@@ -1306,7 +1572,7 @@ class _HomeShellState extends State<HomeShell> {
                 onChanged: (val) async {
                   CounterFeedback.soundEnabled = !val;
                   await Navigator.of(moreCtx).maybePop();
-                  await _save(data.copyWith(muteSound: val),
+                  _saveFast(data.copyWith(muteSound: val),
                       previousData: data);
                 },
               ),
@@ -1395,7 +1661,7 @@ class _HomeShellState extends State<HomeShell> {
               ListTile(
                 leading: const Icon(Icons.settings_backup_restore_rounded,
                     color: kSkyDark),
-                title: const Text('Reset Invoice Number'),
+                title: const Text('Reset Bill / Challan Numbers'),
                 onTap: () => _openAfterPop(
                   moreCtx,
                   () => _resetInvoiceSeqDialog(context, data),
@@ -1468,7 +1734,7 @@ class _HomeShellState extends State<HomeShell> {
     final pin = ctrl.text.trim();
     ctrl.dispose();
     if (ok != true) return;
-    await _save(
+    _saveFast(
       _withLog(
         d.copyWith(appPin: pin),
         pin.isEmpty ? 'App PIN disabled' : 'App PIN updated',
@@ -1510,7 +1776,6 @@ class _HomeShellState extends State<HomeShell> {
               SizedBox(
                 height: 320,
                 child: ListView.builder(
-                  physics: const BouncingScrollPhysics(),
                   itemCount: d.purchaseLogs.length,
                   itemBuilder: (_, i) {
                     final p = d.purchaseLogs[i];
@@ -1568,7 +1833,6 @@ class _HomeShellState extends State<HomeShell> {
               SizedBox(
                 height: 300,
                 child: ListView.builder(
-                  physics: const BouncingScrollPhysics(),
                   itemCount: d.activityLogs.length,
                   itemBuilder: (_, i) {
                     final log = d.activityLogs[i];
@@ -1649,25 +1913,6 @@ class _HomeShellState extends State<HomeShell> {
         ? (draft['partyPhone']?.toString() ?? '')
         : (matchedParty['phone']?.toString() ?? '');
 
-    final overStockNotes = <String>[];
-    for (final it in cleanItems) {
-      if (it['manual'] == true) continue;
-      final sObj = d.stock.firstWhere(
-        (s) => s['id'].toString() == it['itemId'].toString(),
-        orElse: () => const {},
-      );
-      if (sObj.isEmpty) continue;
-      final avail = (sObj['qty'] as num?)?.toInt() ?? 0;
-      final need = (it['qty'] as num?)?.toInt() ?? 0;
-      if (need > avail) {
-        overStockNotes.add('${it['name']} (Need $need, Stk $avail)');
-      }
-    }
-
-    final zeroRateItems = cleanItems
-        .where((it) => ((it['rate'] as num?)?.toDouble() ?? 0) <= 0)
-        .toList();
-
     final rawSum = cleanItems.fold<double>(
       0,
       (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0),
@@ -1684,16 +1929,6 @@ class _HomeShellState extends State<HomeShell> {
     final todayIso = DateFormat('yyyy-MM-dd').format(todayDateOnly());
     final todayDisp = DateFormat('dd-MM-yyyy').format(todayDateOnly());
 
-    final warnings = <String>[];
-    if (overStockNotes.isNotEmpty) {
-      warnings.add('Low stock: ${overStockNotes.join(', ')}');
-    }
-    if (zeroRateItems.isNotEmpty) {
-      warnings.add(
-        '₹0 rate items: ${zeroRateItems.map((e) => e['name']).join(', ')}',
-      );
-    }
-
     final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
@@ -1702,39 +1937,15 @@ class _HomeShellState extends State<HomeShell> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Party: $finalPartyName',
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
+            Text('Party: $finalPartyName',
+                style: const TextStyle(fontWeight: FontWeight.w700)),
             Text('Date: $todayDisp · ${cleanItems.length} item(s)'),
             const SizedBox(height: 6),
-            Text(
-              'Bill Total: ${fmtINR(billTotal)}',
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                color: kSkyDark,
-              ),
-            ),
+            Text('Bill Total: ${fmtINR(billTotal)}',
+                style: const TextStyle(
+                    fontWeight: FontWeight.w800, color: kSkyDark)),
             if (prevBalance > 0)
               Text('Net Payable (with prev due): ${fmtINR(netPayable)}'),
-            if (warnings.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFFBEB),
-                  border: Border.all(color: const Color(0xFFFDE68A)),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  warnings.join('\n'),
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: Color(0xFF92400E),
-                  ),
-                ),
-              ),
-            ],
           ],
         ),
         actions: [
@@ -1744,8 +1955,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
           FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF059669),
-            ),
+                backgroundColor: const Color(0xFF059669)),
             onPressed: () => Navigator.of(dialogCtx).pop(true),
             icon: const Icon(Icons.check_rounded, size: 18),
             label: const Text('Confirm & Save Bill'),
@@ -1778,7 +1988,6 @@ class _HomeShellState extends State<HomeShell> {
     };
 
     final updatedStock = _deductStockForInvoice(d.stock, inv);
-
     final updatedRates = Map<String, JsonMap>.from(d.partyLastRates);
     if (!isWalkIn) {
       for (final it in cleanItems) {
@@ -1791,16 +2000,13 @@ class _HomeShellState extends State<HomeShell> {
         ? d.parties
         : (List<JsonMap>.from(d.parties)
           ..removeWhere((p) => p['id'].toString() == finalPartyId)
-          ..insert(0, {
-            ...matchedParty,
-            'updatedAtMs': nowMs,
-          }));
+          ..insert(0, {...matchedParty, 'updatedAtMs': nowMs}));
 
     final draftId = draft['id']?.toString();
     final updatedQuotes =
         d.quotations.where((e) => e['id']?.toString() != draftId).toList();
 
-    final saved = await _save(
+    _saveFast(
       _withLog(
         d.copyWith(
           stock: updatedStock,
@@ -1814,7 +2020,6 @@ class _HomeShellState extends State<HomeShell> {
       ),
       previousData: d,
     );
-    if (!saved) return null;
     CounterFeedback.billSaved();
     return inv;
   }
@@ -1843,25 +2048,13 @@ class _HomeShellState extends State<HomeShell> {
                     Row(
                       children: [
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Quotations / Drafts (${quotes.length})',
-                                style: const TextStyle(
-                                  fontSize: 17.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: kInkDark,
-                                ),
-                              ),
-                              const Text(
-                                'Tap "Make Bill" for instant final invoice conversion',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: kInkMuted,
-                                ),
-                              ),
-                            ],
+                          child: Text(
+                            'Quotations / Drafts (${quotes.length})',
+                            style: const TextStyle(
+                              fontSize: 17.5,
+                              fontWeight: FontWeight.w800,
+                              color: kInkDark,
+                            ),
                           ),
                         ),
                         IconButton(
@@ -1887,7 +2080,6 @@ class _HomeShellState extends State<HomeShell> {
                       Flexible(
                         child: ListView.builder(
                           shrinkWrap: true,
-                          physics: const BouncingScrollPhysics(),
                           itemCount: quotes.length,
                           itemBuilder: (_, i) {
                             final q = quotes[i];
@@ -1899,250 +2091,144 @@ class _HomeShellState extends State<HomeShell> {
                             final total =
                                 (q['grandTotal'] as num?)?.toDouble() ?? 0;
 
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: GlassCard(
-                                radius: 16,
-                                padding: const EdgeInsets.all(10),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            '${q['partyName'] ?? 'Cash Customer'}',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 14.5,
-                                              color: kInkDark,
-                                            ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        Text(
-                                          fmtINR(total),
+                            return Container(
+                              margin: const EdgeInsets.symmetric(vertical: 4),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: kSkyBorder),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '${q['partyName'] ?? 'Cash Customer'}',
                                           style: const TextStyle(
                                             fontWeight: FontWeight.w800,
                                             fontSize: 14,
-                                            color: kSkyDark,
-                                            fontFeatures: [
-                                              FontFeature.tabularFigures()
-                                            ],
+                                            color: kInkDark,
                                           ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                         ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      '${q['date'] ?? '-'} · $itemCount item(s)${(q['biltyNo']?.toString().isNotEmpty ?? false) ? ' · LR: ${q['biltyNo']}' : ''}',
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        color: kInkMuted,
                                       ),
+                                      Text(
+                                        fmtINR(total),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 14,
+                                          color: kSkyDark,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    '${q['date'] ?? '-'} · $itemCount item(s)',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: kInkMuted,
                                     ),
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      children: [
-                                        Expanded(
-                                          child: FilledButton.icon(
-                                            style: FilledButton.styleFrom(
-                                              backgroundColor:
-                                                  const Color(0xFF059669),
-                                              foregroundColor: Colors.white,
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 10,
-                                                vertical: 8,
-                                              ),
-                                            ),
-                                            onPressed: anyBusy
-                                                ? null
-                                                : () async {
-                                                    setLocal(() =>
-                                                        busyDraftId = qId);
-                                                    final createdInv =
-                                                        await _convertDraftDirectToInvoice(
-                                                      innerCtx,
-                                                      currentData,
-                                                      q,
-                                                    );
-                                                    if (createdInv == null) {
-                                                      if (innerCtx.mounted) {
-                                                        setLocal(() =>
-                                                            busyDraftId = null);
-                                                      }
-                                                      return;
-                                                    }
-                                                    if (sheetCtx.mounted) {
-                                                      await Navigator.of(
-                                                              sheetCtx)
-                                                          .maybePop();
-                                                    }
-                                                    await Future.delayed(
-                                                      const Duration(
-                                                          milliseconds: 140),
-                                                    );
-                                                    if (mounted &&
-                                                        context.mounted) {
-                                                      await showBillSavedPop(
-                                                        context,
-                                                        createdInv['billNo']
-                                                            .toString(),
-                                                      );
-                                                      if (mounted &&
-                                                          context.mounted) {
-                                                        await openInvoicePreviewDialog(
-                                                          context,
-                                                          createdInv,
-                                                        );
-                                                      }
-                                                    }
-                                                  },
-                                            icon: isBusy
-                                                ? const SizedBox(
-                                                    width: 14,
-                                                    height: 14,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                      strokeWidth: 2,
-                                                      color: Colors.white,
-                                                    ),
-                                                  )
-                                                : const Icon(
-                                                    Icons.check_circle_rounded,
-                                                    size: 16,
-                                                  ),
-                                            label: Text(
-                                              isBusy
-                                                  ? 'Saving...'
-                                                  : 'Make Bill',
-                                              style: const TextStyle(
-                                                  fontSize: 12.5),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        IconButton.filledTonal(
-                                          style: IconButton.styleFrom(
-                                              backgroundColor: kSkyTint),
-                                          tooltip: 'Edit before Finalizing',
-                                          icon: const Icon(Icons.edit_outlined,
-                                              size: 18, color: kSkyDark),
-                                          onPressed: anyBusy
-                                              ? null
-                                              : () => _openAfterPop(
-                                                    sheetCtx,
-                                                    () =>
-                                                        _openCreateInvoiceSheet(
-                                                      context,
-                                                      currentData,
-                                                      initialDraft: q,
-                                                    ),
-                                                  ),
-                                        ),
-                                        IconButton.filledTonal(
-                                          style: IconButton.styleFrom(
-                                              backgroundColor: kSkyTint),
-                                          tooltip: 'Preview PDF',
-                                          icon: const Icon(
-                                              Icons.preview_rounded,
-                                              size: 18,
-                                              color: kSkyDark),
-                                          onPressed: anyBusy
-                                              ? null
-                                              : () => openInvoicePreviewDialog(
-                                                    innerCtx,
-                                                    q,
-                                                  ),
-                                        ),
-                                        IconButton.filledTonal(
-                                          style: IconButton.styleFrom(
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: FilledButton.icon(
+                                          style: FilledButton.styleFrom(
                                             backgroundColor:
-                                                const Color(0xFFFEF2F2),
-                                          ),
-                                          tooltip: 'Delete Draft',
-                                          icon: const Icon(
-                                            Icons.delete_outline_rounded,
-                                            size: 18,
-                                            color: Colors.redAccent,
+                                                const Color(0xFF059669),
+                                            foregroundColor: Colors.white,
                                           ),
                                           onPressed: anyBusy
                                               ? null
                                               : () async {
-                                                  final delOk =
-                                                      await showGlassDialog<
-                                                          bool>(
-                                                    context: innerCtx,
-                                                    builder: (dialogCtx) =>
-                                                        AlertDialog(
-                                                      title: const Text(
-                                                          'Delete Draft?'),
-                                                      content: Text(
-                                                        'Delete draft quotation for "${q['partyName'] ?? 'Cash Customer'}" (${fmtINR(total)})?',
-                                                      ),
-                                                      actions: [
-                                                        TextButton(
-                                                          onPressed: () =>
-                                                              Navigator.of(
-                                                                      dialogCtx)
-                                                                  .pop(false),
-                                                          child: const Text(
-                                                              'Cancel'),
-                                                        ),
-                                                        FilledButton(
-                                                          style: FilledButton
-                                                              .styleFrom(
-                                                            backgroundColor:
-                                                                Colors
-                                                                    .redAccent,
-                                                          ),
-                                                          onPressed: () =>
-                                                              Navigator.of(
-                                                                      dialogCtx)
-                                                                  .pop(true),
-                                                          child: const Text(
-                                                              'Delete'),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  );
-                                                  if (delOk != true ||
-                                                      !innerCtx.mounted) {
-                                                    return;
-                                                  }
                                                   setLocal(
                                                       () => busyDraftId = qId);
-                                                  final prevData = currentData;
-                                                  final nextQuotes = currentData
-                                                      .quotations
-                                                      .where((e) =>
-                                                          e['id']?.toString() !=
-                                                          qId)
-                                                      .toList();
-                                                  final nextData = _withLog(
-                                                    currentData.copyWith(
-                                                        quotations: nextQuotes),
-                                                    'Deleted draft for ${q['partyName'] ?? 'Cash Customer'}',
+                                                  final createdInv =
+                                                      await _convertDraftDirectToInvoice(
+                                                    innerCtx,
+                                                    currentData,
+                                                    q,
                                                   );
-                                                  await _save(
-                                                    nextData,
-                                                    previousData: prevData,
-                                                  );
-                                                  CounterFeedback.tapLight();
-                                                  if (innerCtx.mounted) {
-                                                    setLocal(() {
-                                                      currentData = nextData;
-                                                      busyDraftId = null;
-                                                    });
+                                                  if (createdInv == null) {
+                                                    if (innerCtx.mounted) {
+                                                      setLocal(() =>
+                                                          busyDraftId = null);
+                                                    }
+                                                    return;
+                                                  }
+                                                  if (sheetCtx.mounted) {
+                                                    await Navigator.of(sheetCtx)
+                                                        .maybePop();
+                                                  }
+                                                  if (mounted &&
+                                                      context.mounted) {
+                                                    await openInvoicePreviewDialog(
+                                                      context,
+                                                      createdInv,
+                                                    );
                                                   }
                                                 },
+                                          icon: const Icon(
+                                              Icons.check_circle_rounded,
+                                              size: 16),
+                                          label: Text(
+                                              isBusy ? '...' : 'Make Bill'),
                                         ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      IconButton.filledTonal(
+                                        style: IconButton.styleFrom(
+                                            backgroundColor: kSkyTint),
+                                        icon: const Icon(Icons.edit_outlined,
+                                            size: 18, color: kSkyDark),
+                                        onPressed: anyBusy
+                                            ? null
+                                            : () => _openAfterPop(
+                                                  sheetCtx,
+                                                  () => _openCreateInvoiceSheet(
+                                                    context,
+                                                    currentData,
+                                                    initialDraft: q,
+                                                  ),
+                                                ),
+                                      ),
+                                      IconButton.filledTonal(
+                                        style: IconButton.styleFrom(
+                                            backgroundColor:
+                                                const Color(0xFFFEF2F2)),
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 18,
+                                          color: Colors.redAccent,
+                                        ),
+                                        onPressed: anyBusy
+                                            ? null
+                                            : () async {
+                                                final nextQuotes = currentData
+                                                    .quotations
+                                                    .where((e) =>
+                                                        e['id']?.toString() !=
+                                                        qId)
+                                                    .toList();
+                                                final nextData = _withLog(
+                                                  currentData.copyWith(
+                                                      quotations: nextQuotes),
+                                                  'Deleted draft for ${q['partyName'] ?? 'Cash'}',
+                                                );
+                                                _saveFast(nextData,
+                                                    previousData: currentData);
+                                                setLocal(
+                                                    () => currentData = nextData);
+                                              },
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ),
                             );
                           },
@@ -2226,11 +2312,8 @@ class _HomeShellState extends State<HomeShell> {
       bytes: bytes,
       filename: 'shyam_power_tools_backup_$stamp.json',
     );
-    await _save(
-      _withLog(
-        d.copyWith(lastBackupDate: today),
-        'Exported JSON backup',
-      ),
+    _saveFast(
+      _withLog(d.copyWith(lastBackupDate: today), 'Exported JSON backup'),
       previousData: d,
     );
   }
@@ -2280,7 +2363,7 @@ class _HomeShellState extends State<HomeShell> {
     ctrl.dispose();
     shpCtrl.dispose();
     if (ok != true) return;
-    await _save(
+    _saveFast(
       _withLog(
         d.copyWith(nextInvoiceSeq: nextSeq, nextShopSeq: nextShp),
         'Reset sequences to SPT-$nextSeq / SHP-$nextShp',
@@ -2289,6 +2372,7 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  /// Full-height Edit Bill / Challan sheet where items can be ADDED, edited, or REMOVED
   Future<void> _editInvoiceMultiDialog(
     BuildContext context,
     BusinessData d,
@@ -2304,15 +2388,11 @@ class _HomeShellState extends State<HomeShell> {
     final discCtrl = TextEditingController(text: '${oldInv['discount'] ?? 0}');
     final transCtrl =
         TextEditingController(text: '${oldInv['transport'] ?? 0}');
+    final searchCtrl = TextEditingController();
     final items = ((oldInv['items'] as List?) ?? const [])
         .map((e) => JsonMap.from(e as Map))
         .toList();
-    if (items.isEmpty) {
-      biltyCtrl.dispose();
-      discCtrl.dispose();
-      transCtrl.dispose();
-      return;
-    }
+    bool showPicker = false;
 
     final oldQtyById = <String, int>{};
     for (final it in items) {
@@ -2322,254 +2402,358 @@ class _HomeShellState extends State<HomeShell> {
           (oldQtyById[id] ?? 0) + ((it['qty'] as num?)?.toInt() ?? 0);
     }
 
-    final ok = await showGlassDialog<bool>(
+    await showGlassSheet(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: Text('Edit ${oldInv['billNo']} (All Items)'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.calendar_today, size: 15),
-                  label: Text(
-                    'Date: ${DateFormat('dd-MM-yyyy').format(selectedDate)}',
+      isScrollControlled: true,
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final q = searchCtrl.text.trim().toLowerCase();
+          final matches = q.isEmpty
+              ? d.stock
+              : d.stock
+                  .where((s) =>
+                      (s['name']?.toString().toLowerCase() ?? '').contains(q) ||
+                      (s['hsn']?.toString().toLowerCase() ?? '').contains(q))
+                  .toList();
+
+          final rawSum = items.fold<double>(
+            0,
+            (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0),
+          );
+          final disc =
+              isShop ? 0.0 : _exact2(double.tryParse(discCtrl.text.trim()) ?? 0);
+          final trans =
+              isShop ? 0.0 : _exact2(double.tryParse(transCtrl.text.trim()) ?? 0);
+          final exactTotal =
+              _exact2((rawSum - disc + trans).clamp(0.0, double.infinity));
+
+          void addStockItem(JsonMap stockItem) {
+            final itemId = stockItem['id'].toString();
+            final idx = items.indexWhere((e) => e['itemId'] == itemId);
+            CounterFeedback.itemAdded();
+            if (idx >= 0) {
+              final nextQty = ((items[idx]['qty'] as num?)?.toInt() ?? 1) + 1;
+              final curRate = (items[idx]['rate'] as num?)?.toDouble() ?? 0;
+              items[idx] = {
+                ...items[idx],
+                'qty': nextQty,
+                'amount': _exact2(nextQty * curRate),
+              };
+            } else {
+              final rate = _exact2((stockItem['rate'] as num?)?.toDouble() ?? 0);
+              items.add({
+                'itemId': itemId,
+                'manual': false,
+                'name': stockItem['name'].toString(),
+                'hsn': stockItem['hsn']?.toString() ?? '',
+                'note': '',
+                'category': stockItem['category']?.toString() ?? 'Tools',
+                'qty': 1,
+                'rate': rate,
+                'amount': rate,
+              });
+            }
+            setLocal(() {});
+          }
+
+          return SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.90,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                14,
+                12,
+                14,
+                MediaQuery.of(ctx).viewInsets.bottom + 12,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Edit ${oldInv['billNo']} (${items.length} items)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: kInkDark,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () => Navigator.of(sheetCtx).pop(),
+                      ),
+                    ],
                   ),
-                  onPressed: () async {
-                    final today = todayDateOnly();
-                    final picked = await showDatePicker(
-                      context: ctx,
-                      initialDate:
-                          selectedDate.isAfter(today) ? today : selectedDate,
-                      firstDate: DateTime(2024, 1, 1),
-                      lastDate: today,
-                    );
-                    if (picked != null && !isFutureDate(picked)) {
-                      setLocal(() => selectedDate = picked);
-                    }
-                  },
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: biltyCtrl,
-                  decoration: InputDecoration(
-                    labelText: isShop ? 'Note / Carried By' : 'Bilty / LR No.',
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.add_circle_outline, size: 17),
+                          label: Text(showPicker ? 'Hide Stock' : 'Add Stock'),
+                          onPressed: () =>
+                              setLocal(() => showPicker = !showPicker),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.edit_note_rounded, size: 17),
+                          label: const Text('Add Manual'),
+                          onPressed: () => _openManualItemDialog(
+                            ctx,
+                            (it) => setLocal(() => items.add(it)),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                if (!isShop) ...[
+                  if (showPicker) ...[
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: searchCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Search Stock to Add',
+                        prefixIcon: Icon(Icons.search, size: 18),
+                        isDense: true,
+                      ),
+                      onChanged: (_) => setLocal(() {}),
+                    ),
+                    SizedBox(
+                      height: 110,
+                      child: ListView.builder(
+                        itemCount: matches.length,
+                        itemBuilder: (_, i) {
+                          final s = matches[i];
+                          return ListTile(
+                            dense: true,
+                            visualDensity: VisualDensity.compact,
+                            title: Text('${s['name']}',
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(
+                                'Stk:${s['qty']} · ${fmtINR((s['rate'] as num?) ?? 0)}'),
+                            trailing: const Icon(Icons.add_circle,
+                                color: kSkyPrimary, size: 20),
+                            onTap: () => addStockItem(s),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 6),
                   Row(
                     children: [
                       Expanded(
                         child: TextField(
-                          controller: discCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
-                          decoration:
-                              const InputDecoration(labelText: 'Discount'),
+                          controller: biltyCtrl,
+                          style: const TextStyle(fontSize: 12.5),
+                          decoration: InputDecoration(
+                            labelText:
+                                isShop ? 'Note / Carried By' : 'Bilty / LR No.',
+                            isDense: true,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 6),
-                      Expanded(
-                        child: TextField(
-                          controller: transCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
-                          decoration:
-                              const InputDecoration(labelText: 'Transport'),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.calendar_today, size: 14),
+                        label: Text(
+                          DateFormat('dd-MM-yy').format(selectedDate),
+                          style: const TextStyle(fontSize: 12),
                         ),
+                        onPressed: () async {
+                          final today = todayDateOnly();
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: selectedDate.isAfter(today)
+                                ? today
+                                : selectedDate,
+                            firstDate: DateTime(2024, 1, 1),
+                            lastDate: today,
+                          );
+                          if (picked != null && !isFutureDate(picked)) {
+                            setLocal(() => selectedDate = picked);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  if (!isShop) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: discCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            style: const TextStyle(fontSize: 12.5),
+                            decoration: const InputDecoration(
+                                labelText: 'Discount', isDense: true),
+                            onChanged: (_) => setLocal(() {}),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: transCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(
+                                decimal: true),
+                            style: const TextStyle(fontSize: 12.5),
+                            decoration: const InputDecoration(
+                                labelText: 'Transport', isDense: true),
+                            onChanged: (_) => setLocal(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const Divider(height: 12),
+                  Expanded(
+                    child: items.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'No items left. Tap "Add Stock" or "Add Manual".',
+                              style: TextStyle(color: kInkMuted),
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: items.length,
+                            itemBuilder: (_, i) {
+                              final it = items[i];
+                              final id = it['itemId']?.toString() ?? '';
+                              final stockObj = d.stock.firstWhere(
+                                (s) => s['id'].toString() == id,
+                                orElse: () => const {'qty': 0},
+                              );
+                              final avail =
+                                  ((stockObj['qty'] as num?)?.toInt() ?? 0) +
+                                      (oldQtyById[id] ?? 0);
+                              return DraftItemTile(
+                                key: ValueKey('edit_${id}_$i'),
+                                item: it,
+                                availableStock: avail,
+                                onChanged: () => setLocal(() {}),
+                                onRemove: () => setLocal(() => items.removeAt(i)),
+                              );
+                            },
+                          ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Total: ${fmtINR(exactTotal)}',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
+                          color: kSkyDark,
+                        ),
+                      ),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: kSkyPrimary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 18, vertical: 12),
+                        ),
+                        onPressed: () {
+                          final cleanItems = items
+                              .where((it) =>
+                                  ((it['qty'] as num?)?.toInt() ?? 0) > 0)
+                              .toList();
+                          if (cleanItems.isEmpty) {
+                            CounterFeedback.warningMedium();
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              const SnackBar(
+                                content:
+                                    Text('Keep at least 1 item with Qty > 0.'),
+                              ),
+                            );
+                            return;
+                          }
+
+                          final newQtyById = <String, int>{};
+                          for (final it in cleanItems) {
+                            if (it['manual'] == true) continue;
+                            final id = it['itemId']?.toString() ?? '';
+                            newQtyById[id] = (newQtyById[id] ?? 0) +
+                                ((it['qty'] as num?)?.toInt() ?? 0);
+                          }
+
+                          final nowMs = DateTime.now().millisecondsSinceEpoch;
+                          final nextStock = d.stock.map((s) {
+                            final id = s['id'].toString();
+                            final delta =
+                                (newQtyById[id] ?? 0) - (oldQtyById[id] ?? 0);
+                            if (delta == 0) return s;
+                            final cur = (s['qty'] as num?)?.toInt() ?? 0;
+                            return {
+                              ...s,
+                              'qty': (cur - delta).clamp(0, 999999),
+                              'updatedAtMs': nowMs,
+                            };
+                          }).toList();
+
+                          final prevDue = isShop
+                              ? 0.0
+                              : _exact2(
+                                  (oldInv['previousBalance'] as num?)
+                                          ?.toDouble() ??
+                                      0);
+
+                          final updatedInv = {
+                            ...oldInv,
+                            'date': DateFormat('yyyy-MM-dd')
+                                .format(selectedDate),
+                            'biltyNo': biltyCtrl.text.trim(),
+                            'items': cleanItems,
+                            'discount': disc,
+                            'transport': trans,
+                            'roundOff': 0.0,
+                            'grandTotal': exactTotal,
+                            'netPayable': _exact2(exactTotal + prevDue),
+                            'updatedAtMs': nowMs,
+                          };
+
+                          final nextInvoices = d.invoices
+                              .map((e) =>
+                                  e['id'] == oldInv['id'] ? updatedInv : e)
+                              .toList();
+
+                          _saveFast(
+                            _withLog(
+                              d.copyWith(
+                                  stock: nextStock, invoices: nextInvoices),
+                              'Edited ${oldInv['billNo']} (${fmtINR(exactTotal)})',
+                            ),
+                            previousData: d,
+                          );
+                          CounterFeedback.billSaved();
+                          Navigator.of(sheetCtx).pop();
+                        },
+                        icon: const Icon(Icons.check_rounded),
+                        label: const Text('Update Bill'),
                       ),
                     ],
                   ),
                 ],
-                const Divider(),
-                ...items.asMap().entries.map((entry) {
-                  final i = entry.key;
-                  final it = entry.value;
-                  final id = it['itemId']?.toString() ?? '';
-                  final stockObj = d.stock.firstWhere(
-                    (s) => s['id'].toString() == id,
-                    orElse: () => const {'qty': 0},
-                  );
-                  final avail = ((stockObj['qty'] as num?)?.toInt() ?? 0) +
-                      (oldQtyById[id] ?? 0);
-                  return DraftItemTile(
-                    key: ValueKey('edit_${id}_$i'),
-                    item: it,
-                    availableStock: avail,
-                    onChanged: () => setLocal(() {}),
-                    onRemove: () => setLocal(() => items.removeAt(i)),
-                  );
-                }),
-              ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(true),
-              child: const Text('Update'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
-    final biltyText = biltyCtrl.text.trim();
-    final discount =
-        isShop ? 0.0 : _exact2(double.tryParse(discCtrl.text.trim()) ?? 0);
-    final transport =
-        isShop ? 0.0 : _exact2(double.tryParse(transCtrl.text.trim()) ?? 0);
+
     biltyCtrl.dispose();
     discCtrl.dispose();
     transCtrl.dispose();
-
-    if (ok != true || !context.mounted) return;
-
-    if (isFutureDate(selectedDate)) {
-      CounterFeedback.warningMedium();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Future dates are not allowed.'),
-        ),
-      );
-      return;
-    }
-
-    final cleanItems =
-        items.where((it) => ((it['qty'] as num?)?.toInt() ?? 0) > 0).toList();
-    if (cleanItems.isEmpty) {
-      CounterFeedback.warningMedium();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Keep at least 1 item with Qty > 0.')),
-      );
-      return;
-    }
-
-    final newQtyById = <String, int>{};
-    for (final it in cleanItems) {
-      if (it['manual'] == true) continue;
-      final id = it['itemId']?.toString() ?? '';
-      newQtyById[id] =
-          (newQtyById[id] ?? 0) + ((it['qty'] as num?)?.toInt() ?? 0);
-    }
-
-    final overStockNames = <String>[];
-    for (final entry in newQtyById.entries) {
-      final sObj = d.stock.firstWhere(
-        (s) => s['id'].toString() == entry.key,
-        orElse: () => const {},
-      );
-      if (sObj.isEmpty) continue;
-      final maxAllowed = ((sObj['qty'] as num?)?.toInt() ?? 0) +
-          (oldQtyById[entry.key] ?? 0);
-      if (entry.value > maxAllowed) {
-        overStockNames.add(
-          '${sObj['name']} (Need ${entry.value}, Avail $maxAllowed)',
-        );
-      }
-    }
-
-    if (overStockNames.isNotEmpty) {
-      CounterFeedback.warningMedium();
-      final proceedStock = await showGlassDialog<bool>(
-        context: context,
-        builder: (dialogCtx) => AlertDialog(
-          title: const Text('Over-Stock Warning!'),
-          content: Text(
-            'These items exceed available stock:\n${overStockNames.join('\n')}\n\nDo you still want to update?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(true),
-              child: const Text('Update Anyway'),
-            ),
-          ],
-        ),
-      );
-      if (proceedStock != true || !context.mounted) return;
-    }
-
-    final zeroRateItems = cleanItems
-        .where((it) => ((it['rate'] as num?)?.toDouble() ?? 0) <= 0)
-        .toList();
-    if (zeroRateItems.isNotEmpty) {
-      CounterFeedback.warningMedium();
-      final proceedZero = await showGlassDialog<bool>(
-        context: context,
-        builder: (dialogCtx) => AlertDialog(
-          title: const Text('₹0 Rate Warning!'),
-          content: Text(
-            '${zeroRateItems.length} item(s) have ₹0 rate:\n${zeroRateItems.map((e) => e['name']).join(', ')}\n\nUpdate anyway?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(true),
-              child: const Text('Update Anyway'),
-            ),
-          ],
-        ),
-      );
-      if (proceedZero != true) return;
-    }
-
-    final nextStock = d.stock.map((s) {
-      final id = s['id'].toString();
-      final delta = (newQtyById[id] ?? 0) - (oldQtyById[id] ?? 0);
-      if (delta == 0) return s;
-      final cur = (s['qty'] as num?)?.toInt() ?? 0;
-      return {...s, 'qty': (cur - delta).clamp(0, 999999)};
-    }).toList();
-
-    final rawSum = cleanItems.fold<double>(
-      0,
-      (s, e) => s + ((e['amount'] as num?)?.toDouble() ?? 0),
-    );
-    final beforeRound =
-        (rawSum - discount + transport).clamp(0.0, double.infinity);
-    final exactTotal = _exact2(beforeRound);
-    final prevDue = isShop
-        ? 0.0
-        : _exact2((oldInv['previousBalance'] as num?)?.toDouble() ?? 0);
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-
-    final updatedInv = {
-      ...oldInv,
-      'date': DateFormat('yyyy-MM-dd').format(selectedDate),
-      'biltyNo': biltyText,
-      'items': cleanItems,
-      'discount': discount,
-      'transport': transport,
-      'roundOff': 0.0,
-      'grandTotal': exactTotal,
-      'netPayable': _exact2(exactTotal + prevDue),
-      'updatedAtMs': nowMs,
-    };
-
-    final nextInvoices = d.invoices
-        .map((e) => e['id'] == oldInv['id'] ? updatedInv : e)
-        .toList();
-
-    await _save(
-      _withLog(
-        d.copyWith(stock: nextStock, invoices: nextInvoices),
-        'Edited ${oldInv['billNo']} (${fmtINR(exactTotal)})',
-      ),
-      previousData: d,
-    );
-    CounterFeedback.billSaved();
+    searchCtrl.dispose();
   }
 
   Future<void> _openManualItemDialog(
@@ -2630,7 +2814,6 @@ class _HomeShellState extends State<HomeShell> {
                 controller: noteCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Item Note (Optional)',
-                  hintText: 'e.g. Warranty 6M, Exchange',
                 ),
               ),
             ],
@@ -2756,7 +2939,7 @@ class _HomeShellState extends State<HomeShell> {
       String id,
     ) {
       setLocal(() => flashItemId = id);
-      Future.delayed(const Duration(milliseconds: 280), () {
+      Future.delayed(const Duration(milliseconds: 220), () {
         if (ctx.mounted) setLocal(() => flashItemId = null);
       });
     }
@@ -2768,8 +2951,8 @@ class _HomeShellState extends State<HomeShell> {
     ) {
       final itemId = stockItem['id'].toString();
       final rate = _exact2(
-        rateForPartyItem((shopTransferMode || walkInMode) ? null : partyId,
-            stockItem),
+        rateForPartyItem(
+            (shopTransferMode || walkInMode) ? null : partyId, stockItem),
       );
       final idx = draftItems.indexWhere((e) => e['itemId'] == itemId);
       CounterFeedback.itemAdded();
@@ -2797,7 +2980,7 @@ class _HomeShellState extends State<HomeShell> {
       triggerFlash(ctx, setLocal, itemId);
     }
 
-    final shopAccent = const Color(0xFF047857);
+    const shopAccent = Color(0xFF047857);
 
     await showGlassSheet(
       context: context,
@@ -2865,33 +3048,11 @@ class _HomeShellState extends State<HomeShell> {
           final beforeRound =
               (rawSum - discount + transport).clamp(0.0, double.infinity);
           final billTotal = _exact2(beforeRound);
-          const roundOff = 0.0;
           final netPayable = _exact2(billTotal + prevBalance);
           final overCreditLimit =
               !shopTransferMode && creditLimit > 0 && netPayable > creditLimit;
 
           final billDateIso = DateFormat('yyyy-MM-dd').format(selectedDate);
-          final hasDuplicateBill = !shopTransferMode &&
-              !effectiveWalkIn &&
-              d.invoices.any((inv) =>
-                  !BusinessData.isCancelled(inv) &&
-                  !BusinessData.isShopTransfer(inv) &&
-                  inv['partyId'] == partyId &&
-                  inv['date'] == billDateIso &&
-                  (((inv['grandTotal'] as num?)?.toDouble() ?? 0) - billTotal)
-                          .abs() <
-                      0.01);
-
-          final lastPartyBill = (shopTransferMode || effectiveWalkIn)
-              ? const <String, dynamic>{}
-              : d.invoices.firstWhere(
-                  (inv) =>
-                      !BusinessData.isCancelled(inv) &&
-                      !BusinessData.isShopTransfer(inv) &&
-                      inv['partyId'] == partyId,
-                  orElse: () => const {},
-                );
-
           final previewNumber = shopTransferMode
               ? 'SHP-${d.nextShopSeq.toString().padLeft(4, '0')}'
               : 'SPT-${d.nextInvoiceSeq.toString().padLeft(4, '0')}';
@@ -2912,7 +3073,7 @@ class _HomeShellState extends State<HomeShell> {
               'items': draftItems.map((e) => JsonMap.from(e)).toList(),
               'discount': discount,
               'transport': transport,
-              'roundOff': roundOff,
+              'roundOff': 0.0,
               'grandTotal': billTotal,
               'previousBalance': prevBalance,
               'netPayable': netPayable,
@@ -2934,7 +3095,7 @@ class _HomeShellState extends State<HomeShell> {
             final nextQuotes = d.quotations
                 .where((e) => e['id']?.toString() != quoteId)
                 .toList();
-            await _save(
+            _saveFast(
               _withLog(
                 d.copyWith(quotations: [quote, ...nextQuotes]),
                 'Saved Draft for ${partyObj['name']}',
@@ -2948,15 +3109,6 @@ class _HomeShellState extends State<HomeShell> {
                 forceAllowPop = true;
               });
               await Navigator.of(sheetCtx).maybePop();
-            }
-            if (mounted && context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    'Draft saved for ${partyObj['name']} (${fmtINR(billTotal)})',
-                  ),
-                ),
-              );
             }
           }
 
@@ -3005,75 +3157,115 @@ class _HomeShellState extends State<HomeShell> {
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   14,
-                  12,
+                  10,
                   14,
-                  MediaQuery.of(ctx).viewInsets.bottom + 12,
+                  MediaQuery.of(ctx).viewInsets.bottom + 10,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    GlassCard(
-                      radius: 16,
-                      borderColor:
-                          shopTransferMode ? const Color(0xFFA7F3D0) : null,
+                    // Fixed clean header (NO right-edge overflow!)
+                    Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: shopTransferMode
+                              ? const Color(0xFF6EE7B7)
+                              : kSkyBorder,
+                        ),
+                      ),
+                      child: Column(
                         children: [
-                          Text(
-                            shopTransferMode
-                                ? 'Challan #$previewNumber · ${draftItems.length}'
-                                : 'Bill #$previewNumber · ${draftItems.length}',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: shopTransferMode ? shopAccent : kInkDark,
-                            ),
-                          ),
                           Row(
                             children: [
-                              TextButton.icon(
-                                onPressed: sheetBusy
-                                    ? null
-                                    : () => _openManualItemDialog(
-                                          ctx,
-                                          (item) {
-                                            setLocal(
-                                                () => draftItems.add(item));
-                                            triggerFlash(ctx, setLocal,
-                                                item['itemId'].toString());
-                                          },
-                                        ),
-                                icon: const Icon(Icons.edit_note_rounded,
-                                    size: 17, color: kSkyDark),
-                                label: const Text('Manual',
-                                    style: TextStyle(
-                                        color: kSkyDark, fontSize: 12)),
-                              ),
-                              TextButton.icon(
-                                onPressed: () =>
-                                    setLocal(() => showPicker = !showPicker),
-                                icon: Icon(
-                                  showPicker
-                                      ? Icons.keyboard_arrow_up
-                                      : Icons.add_circle_outline,
-                                  size: 17,
-                                  color: kSkyDark,
-                                ),
-                                label: Text(
-                                  showPicker ? 'Hide' : 'Stock',
-                                  style: const TextStyle(
-                                      color: kSkyDark, fontSize: 12),
+                              Expanded(
+                                child: Text(
+                                  shopTransferMode
+                                      ? '$previewNumber · ${draftItems.length} item(s)'
+                                      : '$previewNumber · ${draftItems.length} item(s)',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w800,
+                                    color:
+                                        shopTransferMode ? shopAccent : kInkDark,
+                                  ),
                                 ),
                               ),
                               IconButton(
                                 visualDensity: VisualDensity.compact,
+                                tooltip: 'Preview PDF',
                                 icon: const Icon(Icons.preview_rounded,
                                     color: kSkyDark),
                                 onPressed: () => openInvoicePreviewDialog(
                                   ctx,
                                   buildDraftInvoice(),
+                                ),
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Close',
+                                icon: const Icon(Icons.close_rounded,
+                                    color: kInkMuted),
+                                onPressed: () =>
+                                    Navigator.of(sheetCtx).maybePop(),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 6),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: sheetBusy
+                                      ? null
+                                      : () => _openManualItemDialog(
+                                            ctx,
+                                            (item) {
+                                              setLocal(
+                                                  () => draftItems.add(item));
+                                              triggerFlash(ctx, setLocal,
+                                                  item['itemId'].toString());
+                                            },
+                                          ),
+                                  icon: const Icon(Icons.edit_note_rounded,
+                                      size: 16, color: kSkyDark),
+                                  label: const Text('Manual',
+                                      style: TextStyle(
+                                          color: kSkyDark, fontSize: 12)),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 6),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  onPressed: () =>
+                                      setLocal(() => showPicker = !showPicker),
+                                  icon: Icon(
+                                    showPicker
+                                        ? Icons.keyboard_arrow_up
+                                        : Icons.add_circle_outline,
+                                    size: 16,
+                                    color: kSkyDark,
+                                  ),
+                                  label: Text(
+                                    showPicker ? 'Hide Stock' : 'Add Stock',
+                                    style: const TextStyle(
+                                        color: kSkyDark, fontSize: 12),
+                                  ),
                                 ),
                               ),
                             ],
@@ -3085,7 +3277,7 @@ class _HomeShellState extends State<HomeShell> {
                     if (shopTransferMode)
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 8),
+                            horizontal: 10, vertical: 7),
                         decoration: BoxDecoration(
                           color: const Color(0xFFECFDF5),
                           borderRadius: BorderRadius.circular(12),
@@ -3094,15 +3286,15 @@ class _HomeShellState extends State<HomeShell> {
                         child: const Row(
                           children: [
                             Icon(Icons.local_shipping_rounded,
-                                size: 18, color: Color(0xFF047857)),
+                                size: 17, color: shopAccent),
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'Godown → $kShopPartyName · Wholesale rate · Excluded from market sales',
+                                'Godown → $kShopPartyName · Excluded from market sales',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w700,
-                                  color: Color(0xFF047857),
+                                  color: shopAccent,
                                 ),
                               ),
                             ),
@@ -3128,23 +3320,6 @@ class _HomeShellState extends State<HomeShell> {
                             label: Text('Estimate / Rough'),
                           ),
                         ],
-                      ),
-                    if (hasDuplicateBill)
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        margin: const EdgeInsets.only(top: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFFBEB),
-                          border: Border.all(color: const Color(0xFFFDE68A)),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Text(
-                          'Warning: Similar bill already exists for this party on this date.',
-                          style: TextStyle(
-                            color: Color(0xFF92400E),
-                            fontSize: 11.5,
-                          ),
-                        ),
                       ),
                     if (overCreditLimit)
                       Container(
@@ -3185,7 +3360,6 @@ class _HomeShellState extends State<HomeShell> {
                                 labelText: effectiveWalkIn
                                     ? 'Walk-in / Cash Party Name'
                                     : 'Party: ${partyObj['name']}',
-                                hintText: 'Search saved or type new cash name',
                                 isDense: true,
                               ),
                               onChanged: (_) => setLocal(() {}),
@@ -3221,36 +3395,6 @@ class _HomeShellState extends State<HomeShell> {
                               }
                             }),
                           ),
-                          if (lastPartyBill.isNotEmpty) ...[
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: TextButton.icon(
-                                onPressed: () {
-                                  final prevItems =
-                                      ((lastPartyBill['items'] as List?) ??
-                                              const [])
-                                          .map((e) => JsonMap.from(e as Map))
-                                          .toList();
-                                  CounterFeedback.itemAdded();
-                                  setLocal(() {
-                                    for (final it in prevItems) {
-                                      final exists = draftItems.any(
-                                          (x) => x['itemId'] == it['itemId']);
-                                      if (!exists) draftItems.add(it);
-                                    }
-                                  });
-                                },
-                                icon: const Icon(Icons.replay_rounded,
-                                    size: 15, color: kSkyDark),
-                                label: Text(
-                                  'Quick-Fill (${lastPartyBill['billNo']})',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 11.5, color: kSkyDark),
-                                ),
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                       if (pq.isNotEmpty && partyMatches.isNotEmpty)
@@ -3286,9 +3430,8 @@ class _HomeShellState extends State<HomeShell> {
                         onChanged: (_) => setLocal(() {}),
                       ),
                       SizedBox(
-                        height: 82,
+                        height: 92,
                         child: ListView.builder(
-                          physics: const BouncingScrollPhysics(),
                           itemCount: matches.length,
                           itemBuilder: (_, i) {
                             final s = matches[i];
@@ -3298,12 +3441,6 @@ class _HomeShellState extends State<HomeShell> {
                                   : partyId,
                               s,
                             );
-                            final hist = (shopTransferMode || effectiveWalkIn)
-                                ? const <JsonMap>[]
-                                : d.rateHistoryForPartyItem(
-                                    partyId ?? '',
-                                    s['id'].toString(),
-                                  );
                             return ListTile(
                               dense: true,
                               visualDensity: VisualDensity.compact,
@@ -3316,46 +3453,11 @@ class _HomeShellState extends State<HomeShell> {
                                 'Stk:${s['qty']} · ${fmtINR(lastR)}',
                                 style: const TextStyle(fontSize: 11),
                               ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (!shopTransferMode && !effectiveWalkIn)
-                                    IconButton(
-                                      visualDensity: VisualDensity.compact,
-                                      icon: const Icon(Icons.history,
-                                          size: 17, color: kSkyDark),
-                                      onPressed: () => showGlassDialog(
-                                        context: ctx,
-                                        builder: (dialogCtx) => AlertDialog(
-                                          title: Text(
-                                            'Rate History: ${s['name']}',
-                                          ),
-                                          content: Text(
-                                            hist.isEmpty
-                                                ? 'No previous bills.'
-                                                : hist
-                                                    .map((h) =>
-                                                        '${h['date']} (${h['billNo']}): ${fmtINR((h['rate'] as num?) ?? 0)}')
-                                                    .join('\n'),
-                                          ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () =>
-                                                  Navigator.of(dialogCtx).pop(),
-                                              child: const Text('Close'),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  Icon(
-                                    Icons.add_circle_outline,
-                                    color: shopTransferMode
-                                        ? shopAccent
-                                        : kSkyPrimary,
-                                    size: 20,
-                                  ),
-                                ],
+                              trailing: Icon(
+                                Icons.add_circle_outline,
+                                color:
+                                    shopTransferMode ? shopAccent : kSkyPrimary,
+                                size: 20,
                               ),
                               onTap: () => addDraft(ctx, setLocal, s),
                             );
@@ -3368,13 +3470,12 @@ class _HomeShellState extends State<HomeShell> {
                       child: draftItems.isEmpty
                           ? const Center(
                               child: Text(
-                                'Select a Stock item above or tap the "Manual" button.',
+                                'Tap "Add Stock" or "Manual" above to add items.',
                                 style: TextStyle(color: kInkMuted),
                                 textAlign: TextAlign.center,
                               ),
                             )
                           : ListView.builder(
-                              physics: const BouncingScrollPhysics(),
                               itemCount: draftItems.length,
                               itemBuilder: (_, idx) {
                                 final it = draftItems[idx];
@@ -3399,9 +3500,13 @@ class _HomeShellState extends State<HomeShell> {
                             ),
                     ),
                     const SizedBox(height: 6),
-                    GlassCard(
-                      radius: 16,
+                    Container(
                       padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: kSkyBorder),
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -3412,9 +3517,7 @@ class _HomeShellState extends State<HomeShell> {
                                 child: OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 10,
-                                    ),
+                                        horizontal: 8, vertical: 10),
                                   ),
                                   icon: Icon(
                                     Icons.calendar_today,
@@ -3487,21 +3590,16 @@ class _HomeShellState extends State<HomeShell> {
                                     ? 'Total Qty: ${draftItems.fold<int>(0, (s, e) => s + ((e['qty'] as num?)?.toInt() ?? 0))} pcs'
                                     : 'Bill: ${fmtINR(billTotal)}',
                                 style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontFeatures: [FontFeature.tabularFigures()],
-                                ),
+                                    fontWeight: FontWeight.w700),
                               ),
                               Text(
                                 shopTransferMode
                                     ? 'Wholesale: ${fmtINR(billTotal)}'
-                                    : 'Net Payable: ${fmtINR(netPayable)}',
+                                    : 'Net: ${fmtINR(netPayable)}',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w800,
                                   color:
                                       shopTransferMode ? shopAccent : kSkyDark,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures()
-                                  ],
                                 ),
                               ),
                             ],
@@ -3515,7 +3613,7 @@ class _HomeShellState extends State<HomeShell> {
                                     onPressed: (draftItems.isEmpty || sheetBusy)
                                         ? null
                                         : saveAsDraft,
-                                    child: Text(sheetBusy ? '...' : 'Draft'),
+                                    child: const Text('Draft'),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -3532,19 +3630,6 @@ class _HomeShellState extends State<HomeShell> {
                                   onPressed: (draftItems.isEmpty || sheetBusy)
                                       ? null
                                       : () async {
-                                          if (isFutureDate(selectedDate)) {
-                                            CounterFeedback.warningMedium();
-                                            ScaffoldMessenger.of(ctx)
-                                                .showSnackBar(
-                                              const SnackBar(
-                                                content: Text(
-                                                  'Future dates are not allowed.',
-                                                ),
-                                              ),
-                                            );
-                                            return;
-                                          }
-
                                           final cleanItems = draftItems
                                               .where((it) =>
                                                   ((it['qty'] as num?)
@@ -3555,94 +3640,8 @@ class _HomeShellState extends State<HomeShell> {
                                               .toList();
                                           if (cleanItems.isEmpty) {
                                             CounterFeedback.warningMedium();
-                                            ScaffoldMessenger.of(ctx)
-                                                .showSnackBar(
-                                              const SnackBar(
-                                                content: Text(
-                                                  'Enter qty > 0 for at least one item.',
-                                                ),
-                                              ),
-                                            );
                                             return;
                                           }
-
-                                          if (!shopTransferMode &&
-                                              effectiveWalkIn) {
-                                            final walkInName = pq.isNotEmpty
-                                                ? pq
-                                                : 'Cash Customer';
-                                            CounterFeedback.warningMedium();
-                                            final proceedWalkIn =
-                                                await showGlassDialog<bool>(
-                                              context: ctx,
-                                              builder: (dialogCtx) =>
-                                                  AlertDialog(
-                                                title: const Text(
-                                                    'Party Not in List'),
-                                                content: Text(
-                                                  'This party ("$walkInName") is not in your saved party list. Do you want to create a bill under this name?',
-                                                ),
-                                                actions: [
-                                                  TextButton(
-                                                    onPressed: () =>
-                                                        Navigator.of(dialogCtx)
-                                                            .pop(false),
-                                                    child: const Text('Cancel'),
-                                                  ),
-                                                  FilledButton(
-                                                    onPressed: () =>
-                                                        Navigator.of(dialogCtx)
-                                                            .pop(true),
-                                                    child: const Text(
-                                                        'Create Bill'),
-                                                  ),
-                                                ],
-                                              ),
-                                            );
-                                            if (proceedWalkIn != true) return;
-                                          }
-
-                                          final zeroItems = cleanItems
-                                              .where((it) =>
-                                                  ((it['rate'] as num?)
-                                                          ?.toDouble() ??
-                                                      0) <=
-                                                  0)
-                                              .toList();
-                                          if (zeroItems.isNotEmpty) {
-                                            CounterFeedback.warningMedium();
-                                            final proceed =
-                                                await showGlassDialog<bool>(
-                                              context: ctx,
-                                              builder: (dialogCtx) =>
-                                                  AlertDialog(
-                                                title: const Text(
-                                                    '₹0 Rate Warning!'),
-                                                content: Text(
-                                                  '${zeroItems.length} item(s) have a ₹0 rate:\n${zeroItems.map((e) => e['name']).join(', ')}\n\nAre you sure you want to save?',
-                                                ),
-                                                actions: [
-                                                  TextButton(
-                                                    onPressed: () =>
-                                                        Navigator.of(dialogCtx)
-                                                            .pop(false),
-                                                    child: const Text(
-                                                        'Check Again'),
-                                                  ),
-                                                  FilledButton(
-                                                    onPressed: () =>
-                                                        Navigator.of(dialogCtx)
-                                                            .pop(true),
-                                                    child: const Text(
-                                                        'Save Anyway'),
-                                                  ),
-                                                ],
-                                              ),
-                                            );
-                                            if (proceed != true) return;
-                                          }
-
-                                          setLocal(() => sheetBusy = true);
 
                                           final cleanSum =
                                               cleanItems.fold<double>(
@@ -3652,12 +3651,10 @@ class _HomeShellState extends State<HomeShell> {
                                                       ((e['amount'] as num?)
                                                               ?.toDouble() ??
                                                           0));
-                                          final cleanBefore = (cleanSum -
-                                                  discount +
-                                                  transport)
-                                              .clamp(0.0, double.infinity);
-                                          final cleanTotal =
-                                              _exact2(cleanBefore);
+                                          final cleanTotal = _exact2(
+                                            (cleanSum - discount + transport)
+                                                .clamp(0.0, double.infinity),
+                                          );
 
                                           final finalPartyId = shopTransferMode
                                               ? kShopPartyId
@@ -3751,7 +3748,8 @@ class _HomeShellState extends State<HomeShell> {
                                                       loadedDraftId)
                                                   .toList();
 
-                                          await _save(
+                                          // NON-BLOCKING instant save so UI never freezes!
+                                          _saveFast(
                                             _withLog(
                                               d.copyWith(
                                                 stock: updatedStock,
@@ -3775,23 +3773,18 @@ class _HomeShellState extends State<HomeShell> {
                                           CounterFeedback.billSaved();
                                           newlySavedInvoice = inv;
                                           if (ctx.mounted) {
-                                            setLocal(() {
-                                              sheetBusy = false;
-                                              forceAllowPop = true;
-                                            });
-                                            await Navigator.of(sheetCtx)
-                                                .maybePop();
+                                            setLocal(
+                                                () => forceAllowPop = true);
+                                            Navigator.of(sheetCtx).pop();
                                           }
                                         },
                                   icon: Icon(shopTransferMode
                                       ? Icons.local_shipping_rounded
                                       : Icons.print_rounded),
                                   label: Text(
-                                    sheetBusy
-                                        ? 'Saving...'
-                                        : (shopTransferMode
-                                            ? 'Save & Print Challan'
-                                            : 'Save & Print 2× A5'),
+                                    shopTransferMode
+                                        ? 'Save & Print Challan'
+                                        : 'Save & Print',
                                   ),
                                 ),
                               ),
@@ -3816,12 +3809,7 @@ class _HomeShellState extends State<HomeShell> {
     searchCtrl.dispose();
 
     if (newlySavedInvoice != null && mounted && context.mounted) {
-      await Future.delayed(const Duration(milliseconds: 120));
-      if (!mounted || !context.mounted) return;
-      await showBillSavedPop(context, newlySavedInvoice!['billNo'].toString());
-      if (mounted && context.mounted) {
-        await openInvoicePreviewDialog(context, newlySavedInvoice!);
-      }
+      await openInvoicePreviewDialog(context, newlySavedInvoice!);
     }
   }
 
@@ -4182,7 +4170,7 @@ class _HomeShellState extends State<HomeShell> {
                 _syncAlerts(data);
 
                 Future<void> saveWithPrev(BusinessData next) async {
-                  await _save(next, previousData: data);
+                  _saveFast(next, previousData: data);
                 }
 
                 Future<void> cancelInvoice(JsonMap inv, String reason) async {
@@ -4194,6 +4182,7 @@ class _HomeShellState extends State<HomeShell> {
                       : _restoreStockFromInvoice(data.stock, inv);
                   final nowIso =
                       DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
+                  final nowMs = DateTime.now().millisecondsSinceEpoch;
                   final nextInvoices = data.invoices.map((e) {
                     if (e['id'] != inv['id']) return e;
                     return {
@@ -4201,9 +4190,10 @@ class _HomeShellState extends State<HomeShell> {
                       'status': 'cancelled',
                       'cancelledAt': nowIso,
                       'cancelReason': reason,
+                      'updatedAtMs': nowMs,
                     };
                   }).toList();
-                  await _save(
+                  _saveFast(
                     _withLog(
                       data.copyWith(stock: nextStock, invoices: nextInvoices),
                       'Cancelled ${inv['billNo']} ($reason)',
@@ -4218,6 +4208,21 @@ class _HomeShellState extends State<HomeShell> {
                     await _editInvoiceMultiDialog(context, data, oldInv);
                   }
                 }
+
+                // Permanent non-deletable Own Retail Shop summary card pinned on top of Folders tab
+                final shopActiveCount = data.invoices
+                    .where((i) =>
+                        BusinessData.isShopTransfer(i) &&
+                        !BusinessData.isCancelled(i))
+                    .length;
+                final shopTotalVal = data.invoices
+                    .where((i) =>
+                        BusinessData.isShopTransfer(i) &&
+                        !BusinessData.isCancelled(i))
+                    .fold<double>(
+                        0,
+                        (s, i) =>
+                            s + ((i['grandTotal'] as num?)?.toDouble() ?? 0));
 
                 final pages = [
                   DashboardTab(
@@ -4244,16 +4249,95 @@ class _HomeShellState extends State<HomeShell> {
                     onSave: saveWithPrev,
                     onUndo: (label, prev) => _toastUndo(label, prev, data),
                   ),
-                  FoldersTab(
-                    data: data,
-                    onSave: saveWithPrev,
-                    onCancelInvoice: cancelInvoice,
-                    onReopenInvoice: (inv) =>
-                        _reopenCancelledInvoice(context, data, inv),
-                    onEditInvoice: editInvoiceWithPin,
-                    onDeleteCancelled: (inv) =>
-                        _permanentDeleteCancelled(context, data, inv),
-                    onUndo: (label, prev) => _toastUndo(label, prev, data),
+                  Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => _showOwnShopFolderSheet(
+                            context,
+                            data,
+                            onCancel: cancelInvoice,
+                            onReopen: (inv) =>
+                                _reopenCancelledInvoice(context, data, inv),
+                            onEdit: editInvoiceWithPin,
+                            onDeleteCancelled: (inv) =>
+                                _permanentDeleteCancelled(context, data, inv),
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFECFDF5),
+                              borderRadius: BorderRadius.circular(14),
+                              border:
+                                  Border.all(color: const Color(0xFF6EE7B7)),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF059669),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Icon(Icons.storefront_rounded,
+                                      color: Colors.white, size: 20),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        kShopPartyName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13.5,
+                                          color: Color(0xFF065F46),
+                                        ),
+                                      ),
+                                      Text(
+                                        'Permanent Folder · $shopActiveCount challan(s) · ${fmtINR(shopTotalVal)}',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF047857),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.lock_rounded,
+                                    size: 16, color: Color(0xFF047857)),
+                                const SizedBox(width: 4),
+                                const Icon(Icons.chevron_right_rounded,
+                                    color: Color(0xFF047857)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: FoldersTab(
+                          data: data,
+                          onSave: saveWithPrev,
+                          onCancelInvoice: cancelInvoice,
+                          onReopenInvoice: (inv) =>
+                              _reopenCancelledInvoice(context, data, inv),
+                          onEditInvoice: editInvoiceWithPin,
+                          onDeleteCancelled: (inv) =>
+                              _permanentDeleteCancelled(context, data, inv),
+                          onUndo: (label, prev) =>
+                              _toastUndo(label, prev, data),
+                        ),
+                      ),
+                    ],
                   ),
                   PaymentsTab(data: data, onSave: saveWithPrev),
                 ];
@@ -4272,22 +4356,12 @@ class _HomeShellState extends State<HomeShell> {
                   extendBodyBehindAppBar: true,
                   extendBody: true,
                   appBar: PreferredSize(
-                    preferredSize: const Size.fromHeight(62),
+                    preferredSize: const Size.fromHeight(60),
                     child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.centerLeft,
-                          end: Alignment.centerRight,
-                          colors: [
-                            Colors.white.withOpacity(0.95),
-                            kSkyLight.withOpacity(0.93),
-                            kSkyTint.withOpacity(0.88),
-                          ],
-                        ),
+                      decoration: const BoxDecoration(
+                        color: Color(0xF5F0F9FF),
                         border: Border(
-                          bottom: BorderSide(
-                            color: Colors.white.withOpacity(0.96),
-                          ),
+                          bottom: BorderSide(color: kSkyBorder, width: 0.8),
                         ),
                       ),
                       child: SafeArea(
@@ -4304,13 +4378,6 @@ class _HomeShellState extends State<HomeShell> {
                                     colors: [Color(0xFF38BDF8), kSkyDark],
                                   ),
                                   borderRadius: BorderRadius.circular(11),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: kSkyPrimary.withOpacity(0.25),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 3),
-                                    ),
-                                  ],
                                 ),
                                 child: const Icon(Icons.handyman_rounded,
                                     size: 18, color: Colors.white),
@@ -4323,7 +4390,7 @@ class _HomeShellState extends State<HomeShell> {
                                   children: [
                                     Text(
                                       _saving
-                                          ? '$kFirmName (Saving...)'
+                                          ? '$kFirmName (Syncing...)'
                                           : kFirmName,
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w800,
@@ -4377,7 +4444,7 @@ class _HomeShellState extends State<HomeShell> {
                                 onPressed: () {
                                   final next = !data.muteSound;
                                   CounterFeedback.soundEnabled = !next;
-                                  _save(data.copyWith(muteSound: next),
+                                  _saveFast(data.copyWith(muteSound: next),
                                       previousData: data);
                                 },
                               ),
@@ -4396,7 +4463,7 @@ class _HomeShellState extends State<HomeShell> {
                   body: AmbientGlassBackground(
                     child: Padding(
                       padding: EdgeInsets.only(
-                        top: MediaQuery.of(context).padding.top + 62,
+                        top: MediaQuery.of(context).padding.top + 60,
                       ),
                       child: IndexedStack(
                         index: _tab,
@@ -4404,48 +4471,17 @@ class _HomeShellState extends State<HomeShell> {
                       ),
                     ),
                   ),
-                  floatingActionButton: BouncyTap(
-                    borderRadius: BorderRadius.circular(18),
-                    onTap: () {
+                  floatingActionButton: FloatingActionButton.extended(
+                    backgroundColor: kSkyPrimary,
+                    foregroundColor: Colors.white,
+                    onPressed: () {
                       CounterFeedback.tapLight();
                       _openCreateInvoiceSheet(context, data);
                     },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 14,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(18),
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF38BDF8), kSkyPrimary, kSkyDark],
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: kSkyPrimary.withOpacity(0.35),
-                            blurRadius: 16,
-                            offset: const Offset(0, 7),
-                          ),
-                        ],
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.receipt_long_rounded,
-                              color: Colors.white, size: 20),
-                          SizedBox(width: 8),
-                          Text(
-                            'New Bill',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      ),
+                    icon: const Icon(Icons.receipt_long_rounded, size: 20),
+                    label: const Text(
+                      'New Bill',
+                      style: TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
                   bottomNavigationBar: FloatingGlassNavBar(
